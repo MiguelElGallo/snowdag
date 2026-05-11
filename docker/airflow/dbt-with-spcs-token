@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+token_file="${SNOWFLAKE_TOKEN_FILE:-/snowflake/session/token}"
+
+if [[ -f "$token_file" ]]; then
+  export SNOWFLAKE_OAUTH_TOKEN="$(tr -d '\n' < "$token_file")"
+fi
+
+if [[ -z "${SNOWFLAKE_OAUTH_TOKEN:-}" ]]; then
+  echo "SNOWFLAKE_OAUTH_TOKEN is not set and $token_file was not found." >&2
+  echo "This wrapper is intended to run inside Snowpark Container Services." >&2
+  exit 2
+fi
+
+exec dbt "$@"

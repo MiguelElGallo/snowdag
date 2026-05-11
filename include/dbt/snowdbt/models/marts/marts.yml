@@ -1,0 +1,189 @@
+version: 2
+
+models:
+  - name: dim_customer
+    description: Current customer dimension derived from the customer snapshot.
+    columns:
+      - name: customer_key
+        description: Customer dimension primary key.
+        tests:
+          - not_null
+          - unique
+      - name: customer_name
+        description: Customer display name.
+        tests:
+          - not_null
+      - name: customer_address
+        description: Customer street address.
+      - name: nation_key
+        description: Nation key associated with the customer.
+      - name: phone_number
+        description: Customer phone number.
+      - name: account_balance
+        description: Customer account balance.
+      - name: market_segment
+        description: Market segment assigned to the customer.
+      - name: customer_comment
+        description: Customer source comments.
+      - name: customer_valid_from
+        description: Snapshot timestamp when the current customer row became valid.
+
+  - name: dim_order_date
+    description: Date dimension containing dates represented by TPC-H orders.
+    columns:
+      - name: order_date_key
+        description: Date key in YYYYMMDD numeric format.
+        tests:
+          - not_null
+          - unique
+      - name: order_date
+        description: Calendar date.
+        tests:
+          - not_null
+          - unique
+      - name: order_year
+        description: Calendar year.
+      - name: order_quarter
+        description: Calendar quarter.
+      - name: order_month
+        description: Calendar month number.
+      - name: order_month_name
+        description: Calendar month name.
+      - name: order_day_of_month
+        description: Day number within the calendar month.
+      - name: order_day_of_week
+        description: ISO day number within the week.
+      - name: order_day_name
+        description: Calendar day name.
+      - name: order_week_of_year
+        description: ISO week number within the year.
+
+  - name: fct_orders
+    description: Order fact table at one row per order.
+    columns:
+      - name: order_key
+        description: Order fact primary key.
+        tests:
+          - not_null
+          - unique
+      - name: customer_key
+        description: Customer key for the order.
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_customer')
+              field: customer_key
+      - name: order_date_key
+        description: Date key for the order date.
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_order_date')
+              field: order_date_key
+      - name: order_status
+        description: Current order status code.
+        tests:
+          - accepted_values:
+              values: ['F', 'O', 'P']
+      - name: order_priority
+        description: Order priority code.
+      - name: clerk_name
+        description: Clerk identifier.
+      - name: ship_priority
+        description: Shipping priority code.
+      - name: total_price
+        description: Total order price.
+      - name: order_line_count
+        description: Count of order line items.
+      - name: total_quantity
+        description: Total quantity across all order line items.
+      - name: gross_item_revenue
+        description: Sum of extended line item prices before discount and tax.
+      - name: discount_amount
+        description: Sum of line item discount amounts.
+      - name: net_item_revenue
+        description: Sum of extended line item prices after discount and before tax.
+      - name: tax_amount
+        description: Sum of tax calculated after discount.
+      - name: net_item_revenue_with_tax
+        description: Sum of net line item revenue including tax.
+      - name: order_comment
+        description: Order source comments.
+      - name: order_valid_from
+        description: Snapshot timestamp when the current order row became valid.
+
+  - name: fct_order_items
+    description: Order item fact table at one row per order line.
+    tests:
+      - unique_combination_of_columns:
+          combination_of_columns:
+            - order_key
+            - line_number
+    columns:
+      - name: order_key
+        description: Order key for the line item.
+        tests:
+          - not_null
+          - relationships:
+              to: ref('fct_orders')
+              field: order_key
+      - name: line_number
+        description: Line number within the order.
+        tests:
+          - not_null
+      - name: part_key
+        description: Part key on the order line.
+      - name: supplier_key
+        description: Supplier key on the order line.
+      - name: customer_key
+        description: Customer key inherited from the order header.
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_customer')
+              field: customer_key
+      - name: order_date_key
+        description: Date key inherited from the order header.
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_order_date')
+              field: order_date_key
+      - name: ship_date
+        description: Date the line was shipped.
+      - name: commit_date
+        description: Date the line was committed.
+      - name: receipt_date
+        description: Date the line was received.
+      - name: quantity
+        description: Quantity ordered.
+      - name: extended_price
+        description: Extended source price before discount and tax.
+      - name: discount_rate
+        description: Discount rate applied to the line.
+      - name: tax_rate
+        description: Tax rate applied to the line.
+      - name: discount_amount
+        description: Calculated line discount amount.
+      - name: net_item_revenue
+        description: Calculated line revenue after discount and before tax.
+      - name: tax_amount
+        description: Calculated line tax after discount.
+      - name: net_item_revenue_with_tax
+        description: Calculated line revenue after discount and tax.
+      - name: return_flag
+        description: Return status flag.
+        tests:
+          - accepted_values:
+              values: ['A', 'N', 'R']
+      - name: line_status
+        description: Line status code.
+        tests:
+          - accepted_values:
+              values: ['F', 'O']
+      - name: ship_instructions
+        description: Shipping instruction text.
+      - name: ship_mode
+        description: Shipping mode.
+      - name: line_comment
+        description: Line item source comments.

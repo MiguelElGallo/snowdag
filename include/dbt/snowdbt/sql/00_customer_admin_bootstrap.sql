@@ -1,0 +1,306 @@
+SET bootstrap_role = 'CUSTOMER_PROVISIONER_ROLE';
+SET customer_parent_role = 'SYSADMIN';
+SET app_prefix = 'SNOWDBT';
+SET dev_database = 'SNOWDBT_DEV';
+SET test_database = 'SNOWDBT_TEST';
+SET prod_database = 'SNOWDBT_PROD';
+SET raw_schema = 'RAW';
+SET snapshot_schema = 'SNAPSHOT';
+SET analytics_schema = 'ANALYTICS';
+SET dbt_projects_schema = 'DBT_PROJECTS';
+SET integrations_schema = 'INTEGRATIONS';
+SET operations_schema = 'OPERATIONS';
+SET dev_raw_schema_fqn = 'SNOWDBT_DEV.RAW';
+SET dev_snapshot_schema_fqn = 'SNOWDBT_DEV.SNAPSHOT';
+SET dev_analytics_schema_fqn = 'SNOWDBT_DEV.ANALYTICS';
+SET dev_dbt_projects_schema_fqn = 'SNOWDBT_DEV.DBT_PROJECTS';
+SET dev_integrations_schema_fqn = 'SNOWDBT_DEV.INTEGRATIONS';
+SET dev_operations_schema_fqn = 'SNOWDBT_DEV.OPERATIONS';
+SET dev_artifact_stage_fqn = 'SNOWDBT_DEV.OPERATIONS.DBT_ARTIFACT_STAGE';
+SET test_raw_schema_fqn = 'SNOWDBT_TEST.RAW';
+SET test_snapshot_schema_fqn = 'SNOWDBT_TEST.SNAPSHOT';
+SET test_analytics_schema_fqn = 'SNOWDBT_TEST.ANALYTICS';
+SET test_dbt_projects_schema_fqn = 'SNOWDBT_TEST.DBT_PROJECTS';
+SET test_operations_schema_fqn = 'SNOWDBT_TEST.OPERATIONS';
+SET test_artifact_stage_fqn = 'SNOWDBT_TEST.OPERATIONS.DBT_ARTIFACT_STAGE';
+SET prod_raw_schema_fqn = 'SNOWDBT_PROD.RAW';
+SET prod_snapshot_schema_fqn = 'SNOWDBT_PROD.SNAPSHOT';
+SET prod_analytics_schema_fqn = 'SNOWDBT_PROD.ANALYTICS';
+SET prod_dbt_projects_schema_fqn = 'SNOWDBT_PROD.DBT_PROJECTS';
+SET prod_operations_schema_fqn = 'SNOWDBT_PROD.OPERATIONS';
+SET prod_artifact_stage_fqn = 'SNOWDBT_PROD.OPERATIONS.DBT_ARTIFACT_STAGE';
+SET dev_warehouse = 'SNOWDBT_DEV_WH';
+SET test_warehouse = 'SNOWDBT_TEST_WH';
+SET prod_warehouse = 'SNOWDBT_PROD_WH';
+SET admin_role = 'SNOWDBT_ADMIN';
+SET developer_role = 'SNOWDBT_DEVELOPER';
+SET pr_ci_role = 'SNOWDBT_PR_CI';
+SET dev_ci_role = 'SNOWDBT_CI';
+SET test_deployer_role = 'SNOWDBT_TEST_DEPLOYER';
+SET test_runner_role = 'SNOWDBT_TEST_RUNNER';
+SET prod_deployer_role = 'SNOWDBT_PROD_DEPLOYER';
+SET prod_runner_role = 'SNOWDBT_PROD_RUNNER';
+SET analyst_role = 'SNOWDBT_ANALYST';
+SET monitor_role = 'SNOWDBT_MONITOR';
+SET repo_url = 'https://github.com/MiguelElGallo/snowdbt.git';
+SET git_api_integration = 'SNOWDBT_GITHUB_API_INTEGRATION';
+SET git_repository = 'SNOWDBT_GIT_REPOSITORY';
+SET dbt_project_name = 'SNOWDBT';
+
+-- Run with a delegated customer role, not necessarily ACCOUNTADMIN.
+-- Required account privileges: CREATE ROLE, CREATE DATABASE, CREATE WAREHOUSE,
+-- MANAGE GRANTS, EXECUTE TASK. If using the optional Git setup script, the
+-- executor also needs CREATE INTEGRATION.
+--
+-- Role split:
+-- - SNOWDBT_CI is dev-only CI for the GitHub PR/test harness.
+-- - TEST/PROD deployer roles create and version DBT PROJECT objects.
+-- - TEST/PROD runner roles execute dbt and own scheduled tasks.
+-- - SNOWDBT_ANALYST reads published prod marts.
+-- - SNOWDBT_MONITOR inspects dbt project executions, task state, and run artifacts.
+USE ROLE IDENTIFIER($bootstrap_role);
+
+CREATE ROLE IF NOT EXISTS IDENTIFIER($admin_role);
+CREATE ROLE IF NOT EXISTS IDENTIFIER($developer_role);
+CREATE ROLE IF NOT EXISTS IDENTIFIER($pr_ci_role);
+CREATE ROLE IF NOT EXISTS IDENTIFIER($dev_ci_role);
+CREATE ROLE IF NOT EXISTS IDENTIFIER($test_deployer_role);
+CREATE ROLE IF NOT EXISTS IDENTIFIER($test_runner_role);
+CREATE ROLE IF NOT EXISTS IDENTIFIER($prod_deployer_role);
+CREATE ROLE IF NOT EXISTS IDENTIFIER($prod_runner_role);
+CREATE ROLE IF NOT EXISTS IDENTIFIER($analyst_role);
+CREATE ROLE IF NOT EXISTS IDENTIFIER($monitor_role);
+
+GRANT ROLE IDENTIFIER($developer_role) TO ROLE IDENTIFIER($admin_role);
+GRANT ROLE IDENTIFIER($pr_ci_role) TO ROLE IDENTIFIER($admin_role);
+GRANT ROLE IDENTIFIER($dev_ci_role) TO ROLE IDENTIFIER($admin_role);
+GRANT ROLE IDENTIFIER($test_deployer_role) TO ROLE IDENTIFIER($admin_role);
+GRANT ROLE IDENTIFIER($test_runner_role) TO ROLE IDENTIFIER($admin_role);
+GRANT ROLE IDENTIFIER($prod_deployer_role) TO ROLE IDENTIFIER($admin_role);
+GRANT ROLE IDENTIFIER($prod_runner_role) TO ROLE IDENTIFIER($admin_role);
+GRANT ROLE IDENTIFIER($analyst_role) TO ROLE IDENTIFIER($admin_role);
+GRANT ROLE IDENTIFIER($monitor_role) TO ROLE IDENTIFIER($admin_role);
+GRANT ROLE IDENTIFIER($admin_role) TO ROLE IDENTIFIER($customer_parent_role);
+
+CREATE WAREHOUSE IF NOT EXISTS IDENTIFIER($dev_warehouse)
+  WAREHOUSE_SIZE = XSMALL
+  AUTO_SUSPEND = 60
+  AUTO_RESUME = TRUE
+  INITIALLY_SUSPENDED = TRUE
+  COMMENT = 'SnowDBT development warehouse.';
+
+CREATE WAREHOUSE IF NOT EXISTS IDENTIFIER($test_warehouse)
+  WAREHOUSE_SIZE = XSMALL
+  AUTO_SUSPEND = 60
+  AUTO_RESUME = TRUE
+  INITIALLY_SUSPENDED = TRUE
+  COMMENT = 'SnowDBT test deployment warehouse.';
+
+CREATE WAREHOUSE IF NOT EXISTS IDENTIFIER($prod_warehouse)
+  WAREHOUSE_SIZE = XSMALL
+  AUTO_SUSPEND = 60
+  AUTO_RESUME = TRUE
+  INITIALLY_SUSPENDED = TRUE
+  COMMENT = 'SnowDBT production deployment warehouse.';
+
+CREATE DATABASE IF NOT EXISTS IDENTIFIER($dev_database) COMMENT = 'SnowDBT development database.';
+CREATE DATABASE IF NOT EXISTS IDENTIFIER($test_database) COMMENT = 'SnowDBT test database.';
+CREATE DATABASE IF NOT EXISTS IDENTIFIER($prod_database) COMMENT = 'SnowDBT production database.';
+
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($dev_raw_schema_fqn) COMMENT = 'Development dbt staging views.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($dev_snapshot_schema_fqn) COMMENT = 'Development dbt snapshots.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($dev_analytics_schema_fqn) COMMENT = 'Development dbt model target schema.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($dev_dbt_projects_schema_fqn) COMMENT = 'Development dbt project objects and schedules.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($dev_integrations_schema_fqn) COMMENT = 'Development Snowflake Git repository objects.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($dev_operations_schema_fqn) COMMENT = 'Development operational monitoring helpers.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($test_raw_schema_fqn) COMMENT = 'Test dbt staging views.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($test_snapshot_schema_fqn) COMMENT = 'Test dbt snapshots.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($test_analytics_schema_fqn) COMMENT = 'Test dbt model target schema.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($test_dbt_projects_schema_fqn) COMMENT = 'Test dbt project objects and schedules.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($test_operations_schema_fqn) COMMENT = 'Test operational monitoring helpers.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($prod_raw_schema_fqn) COMMENT = 'Production dbt staging views.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($prod_snapshot_schema_fqn) COMMENT = 'Production dbt snapshots.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($prod_analytics_schema_fqn) COMMENT = 'Production dbt model target schema.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($prod_dbt_projects_schema_fqn) COMMENT = 'Production dbt project objects and schedules.';
+CREATE SCHEMA IF NOT EXISTS IDENTIFIER($prod_operations_schema_fqn) COMMENT = 'Production operational monitoring helpers.';
+
+CREATE STAGE IF NOT EXISTS IDENTIFIER($dev_artifact_stage_fqn)
+  ENCRYPTION = (TYPE = 'SNOWFLAKE_SSE')
+  COMMENT = 'Durable SnowDBT development dbt artifact archive copies.';
+CREATE STAGE IF NOT EXISTS IDENTIFIER($test_artifact_stage_fqn)
+  ENCRYPTION = (TYPE = 'SNOWFLAKE_SSE')
+  COMMENT = 'Durable SnowDBT test dbt artifact archive copies.';
+CREATE STAGE IF NOT EXISTS IDENTIFIER($prod_artifact_stage_fqn)
+  ENCRYPTION = (TYPE = 'SNOWFLAKE_SSE')
+  COMMENT = 'Durable SnowDBT production dbt artifact archive copies.';
+
+GRANT USAGE, MONITOR, OPERATE, MODIFY ON WAREHOUSE IDENTIFIER($dev_warehouse) TO ROLE IDENTIFIER($admin_role);
+GRANT USAGE, MONITOR, OPERATE, MODIFY ON WAREHOUSE IDENTIFIER($test_warehouse) TO ROLE IDENTIFIER($admin_role);
+GRANT USAGE, MONITOR, OPERATE, MODIFY ON WAREHOUSE IDENTIFIER($prod_warehouse) TO ROLE IDENTIFIER($admin_role);
+
+GRANT USAGE, MONITOR, OPERATE ON WAREHOUSE IDENTIFIER($dev_warehouse) TO ROLE IDENTIFIER($developer_role);
+GRANT USAGE, MONITOR, OPERATE ON WAREHOUSE IDENTIFIER($dev_warehouse) TO ROLE IDENTIFIER($pr_ci_role);
+GRANT USAGE, MONITOR, OPERATE ON WAREHOUSE IDENTIFIER($dev_warehouse) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT USAGE, MONITOR ON WAREHOUSE IDENTIFIER($test_warehouse) TO ROLE IDENTIFIER($test_deployer_role);
+GRANT USAGE, MONITOR, OPERATE ON WAREHOUSE IDENTIFIER($test_warehouse) TO ROLE IDENTIFIER($test_runner_role);
+GRANT USAGE, MONITOR ON WAREHOUSE IDENTIFIER($prod_warehouse) TO ROLE IDENTIFIER($prod_deployer_role);
+GRANT USAGE, MONITOR, OPERATE ON WAREHOUSE IDENTIFIER($prod_warehouse) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT USAGE, MONITOR ON WAREHOUSE IDENTIFIER($dev_warehouse) TO ROLE IDENTIFIER($monitor_role);
+GRANT USAGE, MONITOR ON WAREHOUSE IDENTIFIER($test_warehouse) TO ROLE IDENTIFIER($monitor_role);
+GRANT USAGE, MONITOR ON WAREHOUSE IDENTIFIER($prod_warehouse) TO ROLE IDENTIFIER($monitor_role);
+
+GRANT MONITOR, MODIFY, USAGE, CREATE SCHEMA ON DATABASE IDENTIFIER($dev_database) TO ROLE IDENTIFIER($admin_role);
+GRANT MONITOR, MODIFY, USAGE, CREATE SCHEMA ON DATABASE IDENTIFIER($test_database) TO ROLE IDENTIFIER($admin_role);
+GRANT MONITOR, MODIFY, USAGE, CREATE SCHEMA ON DATABASE IDENTIFIER($prod_database) TO ROLE IDENTIFIER($admin_role);
+GRANT USAGE, CREATE SCHEMA ON DATABASE IDENTIFIER($dev_database) TO ROLE IDENTIFIER($developer_role);
+GRANT USAGE, CREATE SCHEMA ON DATABASE IDENTIFIER($dev_database) TO ROLE IDENTIFIER($pr_ci_role);
+GRANT USAGE, CREATE SCHEMA ON DATABASE IDENTIFIER($dev_database) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT USAGE ON DATABASE IDENTIFIER($test_database) TO ROLE IDENTIFIER($test_deployer_role);
+GRANT USAGE ON DATABASE IDENTIFIER($test_database) TO ROLE IDENTIFIER($test_runner_role);
+GRANT USAGE ON DATABASE IDENTIFIER($prod_database) TO ROLE IDENTIFIER($prod_deployer_role);
+GRANT USAGE ON DATABASE IDENTIFIER($prod_database) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT USAGE ON DATABASE IDENTIFIER($dev_database) TO ROLE IDENTIFIER($monitor_role);
+GRANT USAGE ON DATABASE IDENTIFIER($test_database) TO ROLE IDENTIFIER($monitor_role);
+GRANT USAGE ON DATABASE IDENTIFIER($prod_database) TO ROLE IDENTIFIER($monitor_role);
+GRANT USAGE ON DATABASE IDENTIFIER($prod_database) TO ROLE IDENTIFIER($analyst_role);
+
+GRANT USAGE ON ALL SCHEMAS IN DATABASE IDENTIFIER($dev_database) TO ROLE IDENTIFIER($admin_role);
+GRANT USAGE ON ALL SCHEMAS IN DATABASE IDENTIFIER($test_database) TO ROLE IDENTIFIER($admin_role);
+GRANT USAGE ON ALL SCHEMAS IN DATABASE IDENTIFIER($prod_database) TO ROLE IDENTIFIER($admin_role);
+GRANT USAGE ON FUTURE SCHEMAS IN DATABASE IDENTIFIER($dev_database) TO ROLE IDENTIFIER($admin_role);
+GRANT USAGE ON FUTURE SCHEMAS IN DATABASE IDENTIFIER($test_database) TO ROLE IDENTIFIER($admin_role);
+GRANT USAGE ON FUTURE SCHEMAS IN DATABASE IDENTIFIER($prod_database) TO ROLE IDENTIFIER($admin_role);
+
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_raw_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_snapshot_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_analytics_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_integrations_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_raw_schema_fqn) TO ROLE IDENTIFIER($pr_ci_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_snapshot_schema_fqn) TO ROLE IDENTIFIER($pr_ci_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_analytics_schema_fqn) TO ROLE IDENTIFIER($pr_ci_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($pr_ci_role);
+
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_raw_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_snapshot_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_analytics_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_integrations_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+
+GRANT USAGE ON DATABASE IDENTIFIER($dev_database) TO ROLE IDENTIFIER($test_deployer_role);
+GRANT USAGE ON DATABASE IDENTIFIER($dev_database) TO ROLE IDENTIFIER($prod_deployer_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_integrations_schema_fqn) TO ROLE IDENTIFIER($test_deployer_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_integrations_schema_fqn) TO ROLE IDENTIFIER($prod_deployer_role);
+
+GRANT USAGE ON SCHEMA IDENTIFIER($test_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($test_deployer_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($prod_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($prod_deployer_role);
+
+GRANT USAGE ON SCHEMA IDENTIFIER($test_raw_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($test_snapshot_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($test_analytics_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($test_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($prod_raw_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($prod_snapshot_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($prod_analytics_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($prod_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+
+GRANT USAGE ON SCHEMA IDENTIFIER($prod_analytics_schema_fqn) TO ROLE IDENTIFIER($analyst_role);
+
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($test_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($prod_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($dev_operations_schema_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($test_operations_schema_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT USAGE ON SCHEMA IDENTIFIER($prod_operations_schema_fqn) TO ROLE IDENTIFIER($monitor_role);
+
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($dev_raw_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($dev_snapshot_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($dev_analytics_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($dev_raw_schema_fqn) TO ROLE IDENTIFIER($pr_ci_role);
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($dev_snapshot_schema_fqn) TO ROLE IDENTIFIER($pr_ci_role);
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($dev_analytics_schema_fqn) TO ROLE IDENTIFIER($pr_ci_role);
+
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($dev_raw_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($dev_snapshot_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($dev_analytics_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($test_raw_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($test_snapshot_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($test_analytics_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($prod_raw_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($prod_snapshot_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT CREATE TABLE, CREATE VIEW, CREATE STAGE, CREATE FILE FORMAT, CREATE SEQUENCE, CREATE FUNCTION, CREATE PROCEDURE, CREATE STREAM
+  ON SCHEMA IDENTIFIER($prod_analytics_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+
+GRANT CREATE DBT PROJECT, CREATE TASK ON SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT CREATE DBT PROJECT ON SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($pr_ci_role);
+GRANT CREATE DBT PROJECT ON SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT CREATE DBT PROJECT ON SCHEMA IDENTIFIER($test_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($test_deployer_role);
+GRANT CREATE DBT PROJECT ON SCHEMA IDENTIFIER($prod_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($prod_deployer_role);
+GRANT CREATE TASK ON SCHEMA IDENTIFIER($test_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT CREATE TASK ON SCHEMA IDENTIFIER($prod_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT CREATE GIT REPOSITORY ON SCHEMA IDENTIFIER($dev_integrations_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT CREATE GIT REPOSITORY ON SCHEMA IDENTIFIER($dev_integrations_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+
+GRANT READ, WRITE ON STAGE IDENTIFIER($dev_artifact_stage_fqn) TO ROLE IDENTIFIER($admin_role);
+GRANT READ, WRITE ON STAGE IDENTIFIER($test_artifact_stage_fqn) TO ROLE IDENTIFIER($admin_role);
+GRANT READ, WRITE ON STAGE IDENTIFIER($prod_artifact_stage_fqn) TO ROLE IDENTIFIER($admin_role);
+GRANT READ ON STAGE IDENTIFIER($dev_artifact_stage_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT READ ON STAGE IDENTIFIER($test_artifact_stage_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT READ ON STAGE IDENTIFIER($prod_artifact_stage_fqn) TO ROLE IDENTIFIER($monitor_role);
+
+GRANT EXECUTE TASK ON ACCOUNT TO ROLE IDENTIFIER($test_runner_role);
+GRANT EXECUTE TASK ON ACCOUNT TO ROLE IDENTIFIER($prod_runner_role);
+
+GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE_SAMPLE_DATA TO ROLE IDENTIFIER($admin_role);
+GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE_SAMPLE_DATA TO ROLE IDENTIFIER($developer_role);
+GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE_SAMPLE_DATA TO ROLE IDENTIFIER($pr_ci_role);
+GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE_SAMPLE_DATA TO ROLE IDENTIFIER($dev_ci_role);
+GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE_SAMPLE_DATA TO ROLE IDENTIFIER($test_runner_role);
+GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE_SAMPLE_DATA TO ROLE IDENTIFIER($prod_runner_role);
+
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON FUTURE TABLES IN SCHEMA IDENTIFIER($dev_analytics_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT SELECT ON FUTURE VIEWS IN SCHEMA IDENTIFIER($dev_analytics_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON FUTURE TABLES IN SCHEMA IDENTIFIER($dev_analytics_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT SELECT ON FUTURE VIEWS IN SCHEMA IDENTIFIER($dev_analytics_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON FUTURE TABLES IN SCHEMA IDENTIFIER($test_analytics_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT SELECT ON FUTURE VIEWS IN SCHEMA IDENTIFIER($test_analytics_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES ON FUTURE TABLES IN SCHEMA IDENTIFIER($prod_analytics_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT SELECT ON FUTURE VIEWS IN SCHEMA IDENTIFIER($prod_analytics_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT SELECT ON FUTURE TABLES IN SCHEMA IDENTIFIER($prod_analytics_schema_fqn) TO ROLE IDENTIFIER($analyst_role);
+GRANT SELECT ON FUTURE VIEWS IN SCHEMA IDENTIFIER($prod_analytics_schema_fqn) TO ROLE IDENTIFIER($analyst_role);
+
+GRANT USAGE ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT MONITOR ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($developer_role);
+GRANT USAGE ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($pr_ci_role);
+GRANT MONITOR ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($pr_ci_role);
+GRANT USAGE ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT MONITOR ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($dev_ci_role);
+GRANT USAGE ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($test_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT MONITOR ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($test_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT USAGE ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($prod_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT MONITOR ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($prod_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT MONITOR, OPERATE ON FUTURE TASKS IN SCHEMA IDENTIFIER($test_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($test_runner_role);
+GRANT MONITOR, OPERATE ON FUTURE TASKS IN SCHEMA IDENTIFIER($prod_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($prod_runner_role);
+GRANT MONITOR ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($dev_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT MONITOR ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($test_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT MONITOR ON FUTURE DBT PROJECTS IN SCHEMA IDENTIFIER($prod_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT MONITOR ON FUTURE TASKS IN SCHEMA IDENTIFIER($test_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($monitor_role);
+GRANT MONITOR ON FUTURE TASKS IN SCHEMA IDENTIFIER($prod_dbt_projects_schema_fqn) TO ROLE IDENTIFIER($monitor_role);

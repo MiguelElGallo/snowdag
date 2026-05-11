@@ -1,0 +1,101 @@
+version: 2
+
+sources:
+  - name: tpch
+    description: Snowflake sample TPC-H source data, with scale factor selected by dbt target.
+    database: "{{ var('tpch_sample_database') }}"
+    schema: "{{ var('tpch_sample_schema_by_target').get(target.name, 'TPCH_SF1') }}"
+    tables:
+      - name: customer
+        identifier: CUSTOMER
+        description: Customer master records from the Snowflake sample TPC-H data.
+        columns:
+          - name: C_CUSTKEY
+            description: Unique customer key in the source system.
+          - name: C_NAME
+            description: Customer display name.
+          - name: C_ADDRESS
+            description: Customer street address.
+          - name: C_NATIONKEY
+            description: Nation key associated with the customer.
+          - name: C_PHONE
+            description: Customer phone number.
+          - name: C_ACCTBAL
+            description: Customer account balance.
+          - name: C_MKTSEGMENT
+            description: Market segment assigned to the customer.
+          - name: C_COMMENT
+            description: Customer source comments.
+      - name: orders
+        identifier: ORDERS
+        description: Order header records from the Snowflake sample TPC-H data.
+        columns:
+          - name: O_ORDERKEY
+            description: Unique order key in the source system.
+          - name: O_CUSTKEY
+            description: Customer key associated with the order.
+          - name: O_ORDERSTATUS
+            description: Current source order status code.
+          - name: O_TOTALPRICE
+            description: Total order price.
+          - name: O_ORDERDATE
+            description: Date the order was placed.
+          - name: O_ORDERPRIORITY
+            description: Order priority code.
+          - name: O_CLERK
+            description: Clerk identifier.
+          - name: O_SHIPPRIORITY
+            description: Shipping priority code.
+          - name: O_COMMENT
+            description: Order source comments.
+      - name: lineitem
+        identifier: LINEITEM
+        description: Order line records from the Snowflake sample TPC-H data.
+        columns:
+          - name: L_ORDERKEY
+            description: Order key associated with the line item.
+          - name: L_LINENUMBER
+            description: Line number within the order.
+          - name: L_PARTKEY
+            description: Part key on the order line.
+          - name: L_SUPPKEY
+            description: Supplier key on the order line.
+          - name: L_QUANTITY
+            description: Quantity ordered.
+          - name: L_EXTENDEDPRICE
+            description: Extended source price before discount and tax.
+          - name: L_DISCOUNT
+            description: Discount rate applied to the line.
+          - name: L_TAX
+            description: Tax rate applied to the line.
+          - name: L_RETURNFLAG
+            description: Return status flag.
+          - name: L_LINESTATUS
+            description: Line status code.
+          - name: L_SHIPDATE
+            description: Date the line was shipped.
+          - name: L_COMMITDATE
+            description: Date the line was committed.
+          - name: L_RECEIPTDATE
+            description: Date the line was received.
+          - name: L_SHIPINSTRUCT
+            description: Shipping instruction text.
+          - name: L_SHIPMODE
+            description: Shipping mode.
+          - name: L_COMMENT
+            description: Line item source comments.
+
+  - name: tpch_mutable
+    description: Optional mutable TPC-H-shaped demo source used to prove snapshot versioning.
+    database: "{{ var('tpch_mutable_database_by_target').get(target.name, target.database) }}"
+    schema: "{{ var('tpch_mutable_schema', 'DEMO_SOURCE') }}"
+    tables:
+      - name: customer
+        identifier: CUSTOMER
+        description: Mutable demo customer records copied from TPC-H.
+      - name: orders
+        identifier: ORDERS
+        description: Mutable demo order records copied from TPC-H.
+      - name: lineitem
+        identifier: LINEITEM
+        description: Mutable demo line item records copied from TPC-H.

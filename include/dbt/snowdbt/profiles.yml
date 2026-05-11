@@ -1,0 +1,42 @@
+snowdbt_demo:
+  target: dev
+  outputs:
+    dev:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      host: "{{ env_var('SNOWFLAKE_HOST') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', 'AIRFLOW') }}"
+      authenticator: oauth
+      token: "{{ env_var('SNOWFLAKE_OAUTH_TOKEN') }}"
+      role: "{{ env_var('SNOWDAG_SERVICE_ROLE', 'SNOWDAG_SERVICE_ROLE') }}"
+      warehouse: "{{ env_var('SNOWDAG_QUERY_WAREHOUSE', 'SNOWDAG_WH') }}"
+      database: "{{ env_var('SNOWDBT_DEV_DATABASE', 'SNOWDBT_DEV') }}"
+      schema: ANALYTICS
+      threads: 4
+      query_tag: snowdag_snowdbt_dev
+    test:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      host: "{{ env_var('SNOWFLAKE_HOST') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', 'AIRFLOW') }}"
+      authenticator: oauth
+      token: "{{ env_var('SNOWFLAKE_OAUTH_TOKEN') }}"
+      role: "{{ env_var('SNOWDAG_SERVICE_ROLE', 'SNOWDAG_SERVICE_ROLE') }}"
+      warehouse: "{{ env_var('SNOWDAG_QUERY_WAREHOUSE', 'SNOWDAG_WH') }}"
+      database: "{{ env_var('SNOWDBT_TEST_DATABASE', 'SNOWDBT_TEST') }}"
+      schema: ANALYTICS
+      threads: 4
+      query_tag: snowdag_snowdbt_test
+    prod:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      host: "{{ env_var('SNOWFLAKE_HOST') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', 'AIRFLOW') }}"
+      authenticator: oauth
+      token: "{{ env_var('SNOWFLAKE_OAUTH_TOKEN') }}"
+      role: "{{ env_var('SNOWDAG_SERVICE_ROLE', 'SNOWDAG_SERVICE_ROLE') }}"
+      warehouse: "{{ env_var('SNOWDAG_QUERY_WAREHOUSE', 'SNOWDAG_WH') }}"
+      database: "{{ env_var('SNOWDBT_PROD_DATABASE', 'SNOWDBT_PROD') }}"
+      schema: ANALYTICS
+      threads: 8
+      query_tag: snowdag_snowdbt_prod

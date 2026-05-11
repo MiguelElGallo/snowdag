@@ -1,0 +1,121 @@
+version: 2
+
+models:
+  - name: stg_customers
+    description: Clean customer staging view over Snowflake sample TPC-H customer data.
+    columns:
+      - name: customer_key
+        description: Unique customer key.
+        tests:
+          - not_null
+          - unique
+      - name: customer_name
+        description: Customer display name.
+        tests:
+          - not_null
+      - name: customer_address
+        description: Customer street address.
+      - name: nation_key
+        description: Nation key associated with the customer.
+      - name: phone_number
+        description: Customer phone number.
+      - name: account_balance
+        description: Customer account balance.
+      - name: market_segment
+        description: Market segment assigned to the customer.
+        tests:
+          - not_null
+      - name: customer_comment
+        description: Customer source comments.
+
+  - name: stg_orders
+    description: Clean order header staging view over Snowflake sample TPC-H order data.
+    columns:
+      - name: order_key
+        description: Unique order key.
+        tests:
+          - not_null
+          - unique
+      - name: customer_key
+        description: Customer key associated with the order.
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_customers')
+              field: customer_key
+      - name: order_status
+        description: Current order status code.
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['F', 'O', 'P']
+      - name: total_price
+        description: Total order price.
+        tests:
+          - not_null
+      - name: order_date
+        description: Date the order was placed.
+        tests:
+          - not_null
+      - name: order_priority
+        description: Order priority code.
+      - name: clerk_name
+        description: Clerk identifier.
+      - name: ship_priority
+        description: Shipping priority code.
+      - name: order_comment
+        description: Order source comments.
+
+  - name: stg_lineitem
+    description: Clean order line staging view over Snowflake sample TPC-H line item data.
+    tests:
+      - unique_combination_of_columns:
+          combination_of_columns:
+            - order_key
+            - line_number
+    columns:
+      - name: order_key
+        description: Order key associated with the line item.
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_orders')
+              field: order_key
+      - name: line_number
+        description: Line number within the order.
+        tests:
+          - not_null
+      - name: part_key
+        description: Part key on the order line.
+      - name: supplier_key
+        description: Supplier key on the order line.
+      - name: quantity
+        description: Quantity ordered.
+      - name: extended_price
+        description: Extended source price before discount and tax.
+      - name: discount_rate
+        description: Discount rate applied to the line.
+      - name: tax_rate
+        description: Tax rate applied to the line.
+      - name: return_flag
+        description: Return status flag.
+        tests:
+          - accepted_values:
+              values: ['A', 'N', 'R']
+      - name: line_status
+        description: Line status code.
+        tests:
+          - accepted_values:
+              values: ['F', 'O']
+      - name: ship_date
+        description: Date the line was shipped.
+      - name: commit_date
+        description: Date the line was committed.
+      - name: receipt_date
+        description: Date the line was received.
+      - name: ship_instructions
+        description: Shipping instruction text.
+      - name: ship_mode
+        description: Shipping mode.
+      - name: line_comment
+        description: Line item source comments.

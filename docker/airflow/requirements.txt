@@ -1,0 +1,10 @@
+apache-airflow==2.10.5
+astronomer-cosmos[dbt-snowflake]==1.10.3
+dbt-core==1.7.19
+dbt-snowflake==1.7.5
+apache-airflow-providers-snowflake==6.0.0
+snowflake-connector-python[pandas]==3.13.2
+snowflake-snowpark-python==1.26.0
+pandas==2.1.4
+pathspec==0.11.2
+protobuf==4.25.6

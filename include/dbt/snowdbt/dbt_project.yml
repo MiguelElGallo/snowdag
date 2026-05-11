@@ -1,0 +1,48 @@
+name: snowdbt_demo
+version: "1.0.0"
+config-version: 2
+
+profile: snowdbt_demo
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+target-path: "target"
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+vars:
+  dev_schema_suffix: ""
+  tpch_sample_database: SNOWFLAKE_SAMPLE_DATA
+  tpch_sample_schema_by_target:
+    dev: TPCH_SF1
+    test: TPCH_SF10
+    prod: TPCH_SF100
+  tpch_order_date_floor: ""
+  tpch_order_date_floor_by_target:
+    dev: "1992-01-01"
+    test: "1997-08-01"
+    prod: "1998-07-01"
+  use_mutable_tpch_source: false
+  tpch_mutable_schema: DEMO_SOURCE
+  tpch_mutable_database_by_target:
+    dev: SNOWDBT_DEV
+    test: SNOWDBT_TEST
+    prod: SNOWDBT_PROD
+
+models:
+  snowdbt_demo:
+    staging:
+      +materialized: view
+      +schema: RAW
+    marts:
+      +materialized: table
+      +schema: ANALYTICS
+
+snapshots:
+  snowdbt_demo:
+    +target_schema: SNAPSHOT

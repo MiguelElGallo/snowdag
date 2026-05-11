@@ -1,0 +1,40 @@
+version: 2
+
+snapshots:
+  - name: snap_customers
+    description: Slowly changing customer snapshot using the check strategy.
+    columns:
+      - name: customer_key
+        description: Customer key tracked by the snapshot.
+        tests:
+          - not_null
+      - name: dbt_scd_id
+        description: dbt-generated unique identifier for each customer snapshot version.
+        tests:
+          - not_null
+          - unique
+      - name: dbt_valid_from
+        description: Timestamp when the snapshot version became valid.
+        tests:
+          - not_null
+      - name: dbt_valid_to
+        description: Timestamp when the snapshot version stopped being valid; null for current records.
+
+  - name: snap_orders
+    description: Slowly changing order snapshot using the check strategy.
+    columns:
+      - name: order_key
+        description: Order key tracked by the snapshot.
+        tests:
+          - not_null
+      - name: dbt_scd_id
+        description: dbt-generated unique identifier for each order snapshot version.
+        tests:
+          - not_null
+          - unique
+      - name: dbt_valid_from
+        description: Timestamp when the snapshot version became valid.
+        tests:
+          - not_null
+      - name: dbt_valid_to
+        description: Timestamp when the snapshot version stopped being valid; null for current records.

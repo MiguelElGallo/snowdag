@@ -1,0 +1,438 @@
+name: Snowflake dbt Deploy
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - closed
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: 40-character commit SHA already validated by the test deployment.
+        required: true
+        type: string
+      confirm_prod:
+        description: Type deploy-prod to deploy to production.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  SNOWFLAKE_CLI_VERSION: "3.16.0"
+  DBT_VERSION: "1.10.15"
+
+concurrency:
+  group: snowflake-dbt-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy-dev:
+    name: Deploy PR to dev
+    if: github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      DBT_TARGET: dev
+      DBT_DATABASE: ${{ vars.SNOWFLAKE_DEV_DATABASE || 'SNOWDBT_DEV' }}
+      DBT_SCHEMA: ${{ vars.SNOWFLAKE_DBT_PROJECTS_SCHEMA || 'DBT_PROJECTS' }}
+      DBT_WAREHOUSE: ${{ vars.SNOWFLAKE_DEV_WAREHOUSE || 'SNOWDBT_DEV_WH' }}
+      DBT_ROLE: ${{ vars.SNOWFLAKE_PR_CI_ROLE || 'SNOWDBT_PR_CI' }}
+      DBT_PROJECT_NAME: snowdbt_pr_${{ github.event.pull_request.number }}
+      DBT_SOURCE_DIR: target_dbt
+      DBT_PROFILES_DIR: ${{ vars.DBT_PROFILES_DIR || '.' }}
+      DBT_SCHEMA_SUFFIX: PR_${{ github.event.pull_request.number }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Snowflake CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "snowflake-cli==${SNOWFLAKE_CLI_VERSION}"
+          snow --version
+          test "$(snow --version | awk '{print $4}')" = "${SNOWFLAKE_CLI_VERSION}"
+
+      - name: Configure Snowflake key-pair connection
+        env:
+          SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+          SNOWFLAKE_ROLE: ${{ env.DBT_ROLE }}
+          SNOWFLAKE_WAREHOUSE: ${{ env.DBT_WAREHOUSE }}
+          SNOWFLAKE_DATABASE: ${{ env.DBT_DATABASE }}
+          SNOWFLAKE_SCHEMA: ${{ env.DBT_SCHEMA }}
+          SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.snowflake
+          chmod 700 ~/.snowflake
+          printf '%s' "${SNOWFLAKE_PRIVATE_KEY}" > ~/.snowflake/snowflake_key.p8
+          chmod 600 ~/.snowflake/snowflake_key.p8
+          cat > ~/.snowflake/config.toml <<EOF
+          default_connection_name = "cicd"
+
+          [connections.cicd]
+          account = "${SNOWFLAKE_ACCOUNT}"
+          user = "${SNOWFLAKE_USER}"
+          role = "${SNOWFLAKE_ROLE}"
+          warehouse = "${SNOWFLAKE_WAREHOUSE}"
+          database = "${SNOWFLAKE_DATABASE}"
+          schema = "${SNOWFLAKE_SCHEMA}"
+          authenticator = "SNOWFLAKE_JWT"
+          private_key_file = "/home/runner/.snowflake/snowflake_key.p8"
+          EOF
+          chmod 600 ~/.snowflake/config.toml
+
+      - name: Prepare isolated PR dbt project
+        env:
+          PROFILE_ROLE: ${{ env.DBT_ROLE }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import shutil
+
+          target = Path("target_dbt")
+          if target.exists():
+              shutil.rmtree(target)
+          target.mkdir()
+
+          for path in [Path("models"), Path("macros"), Path("snapshots")]:
+              shutil.copytree(path, target / path.name)
+          shutil.copy2("dbt_project.yml", target / "dbt_project.yml")
+          profile = Path("profiles.yml").read_text()
+          profile = profile.replace("role: SNOWDBT_DEVELOPER", f"role: {os.environ['PROFILE_ROLE']}", 1)
+          (target / "profiles.yml").write_text(profile)
+          PY
+
+      - name: Create isolated PR schemas
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          snow sql -c cicd -q "create schema if not exists ${DBT_DATABASE}.RAW_PR_${{ github.event.pull_request.number }}; create schema if not exists ${DBT_DATABASE}.SNAPSHOT_PR_${{ github.event.pull_request.number }}; create schema if not exists ${DBT_DATABASE}.ANALYTICS_PR_${{ github.event.pull_request.number }};"
+
+      - name: Verify connection
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: snow sql -c cicd -q "select current_account(), current_user(), current_role(), current_warehouse();"
+
+      - name: Deploy and execute dbt project
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          snow dbt deploy -c cicd --dbt-version "${DBT_VERSION}" "${DBT_PROJECT_NAME}" \
+            --database "${DBT_DATABASE}" \
+            --schema "${DBT_SCHEMA}" \
+            --source "${DBT_SOURCE_DIR}" \
+            --profiles-dir "${DBT_SOURCE_DIR}" \
+            --default-target "${DBT_TARGET}" \
+            --force
+          snow sql -c cicd --enable-templating NONE -i <<SQL
+          EXECUTE DBT PROJECT ${DBT_DATABASE}.${DBT_SCHEMA}.${DBT_PROJECT_NAME}
+            DBT_VERSION = '${DBT_VERSION}'
+            ARGS = \$\$build --target ${DBT_TARGET} --vars '{"dev_schema_suffix":"${DBT_SCHEMA_SUFFIX}"}'\$\$;
+          SQL
+
+      - name: Capture dbt execution diagnostics
+        if: always()
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          snow sql -c cicd --enable-templating NONE -q "select query_id, query_start_time, state, error_message, command, args, dbt_version from table(${DBT_DATABASE}.information_schema.dbt_project_execution_history()) where object_name = upper('${DBT_PROJECT_NAME}') and schema_name = upper('${DBT_SCHEMA}') order by query_start_time desc limit 5;"
+
+  cleanup-pr-dev:
+    name: Clean PR dev objects
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: dev
+    env:
+      DBT_DATABASE: ${{ vars.SNOWFLAKE_DEV_DATABASE || 'SNOWDBT_DEV' }}
+      DBT_SCHEMA: ${{ vars.SNOWFLAKE_DBT_PROJECTS_SCHEMA || 'DBT_PROJECTS' }}
+      DBT_WAREHOUSE: ${{ vars.SNOWFLAKE_DEV_WAREHOUSE || 'SNOWDBT_DEV_WH' }}
+      DBT_ROLE: ${{ vars.SNOWFLAKE_PR_CI_ROLE || 'SNOWDBT_PR_CI' }}
+      DBT_PROJECT_NAME: snowdbt_pr_${{ github.event.pull_request.number }}
+      DBT_SCHEMA_SUFFIX: PR_${{ github.event.pull_request.number }}
+    steps:
+      - name: Install Snowflake CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "snowflake-cli==${SNOWFLAKE_CLI_VERSION}"
+          snow --version
+          test "$(snow --version | awk '{print $4}')" = "${SNOWFLAKE_CLI_VERSION}"
+
+      - name: Configure Snowflake key-pair connection
+        env:
+          SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+          SNOWFLAKE_ROLE: ${{ env.DBT_ROLE }}
+          SNOWFLAKE_WAREHOUSE: ${{ env.DBT_WAREHOUSE }}
+          SNOWFLAKE_DATABASE: ${{ env.DBT_DATABASE }}
+          SNOWFLAKE_SCHEMA: ${{ env.DBT_SCHEMA }}
+          SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.snowflake
+          chmod 700 ~/.snowflake
+          printf '%s' "${SNOWFLAKE_PRIVATE_KEY}" > ~/.snowflake/snowflake_key.p8
+          chmod 600 ~/.snowflake/snowflake_key.p8
+          cat > ~/.snowflake/config.toml <<EOF
+          default_connection_name = "cicd"
+
+          [connections.cicd]
+          account = "${SNOWFLAKE_ACCOUNT}"
+          user = "${SNOWFLAKE_USER}"
+          role = "${SNOWFLAKE_ROLE}"
+          warehouse = "${SNOWFLAKE_WAREHOUSE}"
+          database = "${SNOWFLAKE_DATABASE}"
+          schema = "${SNOWFLAKE_SCHEMA}"
+          authenticator = "SNOWFLAKE_JWT"
+          private_key_file = "/home/runner/.snowflake/snowflake_key.p8"
+          EOF
+          chmod 600 ~/.snowflake/config.toml
+
+      - name: Drop PR dbt project and schemas
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          snow sql -c cicd -q "drop dbt project if exists ${DBT_DATABASE}.${DBT_SCHEMA}.${DBT_PROJECT_NAME}; drop schema if exists ${DBT_DATABASE}.RAW_${DBT_SCHEMA_SUFFIX} cascade; drop schema if exists ${DBT_DATABASE}.SNAPSHOT_${DBT_SCHEMA_SUFFIX} cascade; drop schema if exists ${DBT_DATABASE}.ANALYTICS_${DBT_SCHEMA_SUFFIX} cascade;"
+
+  deploy-test:
+    name: Deploy main to test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: test
+    env:
+      DBT_TARGET: test
+      DBT_DATABASE: ${{ vars.SNOWFLAKE_TEST_DATABASE || 'SNOWDBT_TEST' }}
+      DBT_SCHEMA: ${{ vars.SNOWFLAKE_DBT_PROJECTS_SCHEMA || 'DBT_PROJECTS' }}
+      DBT_WAREHOUSE: ${{ vars.SNOWFLAKE_TEST_WAREHOUSE || 'SNOWDBT_TEST_WH' }}
+      DBT_DEPLOY_ROLE: ${{ vars.SNOWFLAKE_TEST_DEPLOY_ROLE || 'SNOWDBT_TEST_DEPLOYER' }}
+      DBT_RUNTIME_ROLE: ${{ vars.SNOWFLAKE_TEST_RUNTIME_ROLE || 'SNOWDBT_TEST_RUNNER' }}
+      DBT_PROJECT_NAME: ${{ vars.DBT_PROJECT_NAME || 'snowdbt' }}
+      DBT_SOURCE_DIR: target_dbt
+      DBT_PROFILES_DIR: target_dbt
+      DBT_BUILD_ARGS: ${{ vars.DBT_TEST_BUILD_ARGS || '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Snowflake CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "snowflake-cli==${SNOWFLAKE_CLI_VERSION}"
+          snow --version
+          test "$(snow --version | awk '{print $4}')" = "${SNOWFLAKE_CLI_VERSION}"
+
+      - name: Prepare test dbt project
+        env:
+          PROFILE_ROLE: ${{ env.DBT_RUNTIME_ROLE }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import shutil
+
+          target = Path("target_dbt")
+          if target.exists():
+              shutil.rmtree(target)
+          target.mkdir()
+
+          for path in [Path("models"), Path("macros"), Path("snapshots")]:
+              shutil.copytree(path, target / path.name)
+          shutil.copy2("dbt_project.yml", target / "dbt_project.yml")
+          profile = Path("profiles.yml").read_text()
+          profile = profile.replace("role: SNOWDBT_TEST_RUNNER", f"role: {os.environ['PROFILE_ROLE']}", 1)
+          (target / "profiles.yml").write_text(profile)
+          PY
+
+      - name: Configure Snowflake key-pair connection
+        env:
+          SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+          SNOWFLAKE_ROLE: ${{ env.DBT_DEPLOY_ROLE }}
+          SNOWFLAKE_WAREHOUSE: ${{ env.DBT_WAREHOUSE }}
+          SNOWFLAKE_DATABASE: ${{ env.DBT_DATABASE }}
+          SNOWFLAKE_SCHEMA: ${{ env.DBT_SCHEMA }}
+          SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.snowflake
+          chmod 700 ~/.snowflake
+          printf '%s' "${SNOWFLAKE_PRIVATE_KEY}" > ~/.snowflake/snowflake_key.p8
+          chmod 600 ~/.snowflake/snowflake_key.p8
+          cat > ~/.snowflake/config.toml <<EOF
+          default_connection_name = "cicd"
+
+          [connections.cicd]
+          account = "${SNOWFLAKE_ACCOUNT}"
+          user = "${SNOWFLAKE_USER}"
+          role = "${SNOWFLAKE_ROLE}"
+          warehouse = "${SNOWFLAKE_WAREHOUSE}"
+          database = "${SNOWFLAKE_DATABASE}"
+          schema = "${SNOWFLAKE_SCHEMA}"
+          authenticator = "SNOWFLAKE_JWT"
+          private_key_file = "/home/runner/.snowflake/snowflake_key.p8"
+          EOF
+          chmod 600 ~/.snowflake/config.toml
+
+      - name: Verify connection
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: snow sql -c cicd -q "select current_account(), current_user(), current_role(), current_warehouse();"
+
+      - name: Deploy and execute dbt project
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          snow dbt deploy -c cicd --dbt-version "${DBT_VERSION}" "${DBT_PROJECT_NAME}" \
+            --database "${DBT_DATABASE}" \
+            --schema "${DBT_SCHEMA}" \
+            --source "${DBT_SOURCE_DIR}" \
+            --profiles-dir "${DBT_PROFILES_DIR}" \
+            --default-target "${DBT_TARGET}" \
+            --force
+          snow sql -c cicd --role "${DBT_RUNTIME_ROLE}" --enable-templating NONE -i <<SQL
+          EXECUTE DBT PROJECT ${DBT_DATABASE}.${DBT_SCHEMA}.${DBT_PROJECT_NAME}
+            DBT_VERSION = '${DBT_VERSION}'
+            ARGS = \$\$build --target ${DBT_TARGET} ${DBT_BUILD_ARGS}\$\$;
+          SQL
+
+      - name: Capture dbt execution diagnostics
+        if: always()
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          snow sql -c cicd --role "${DBT_RUNTIME_ROLE}" --enable-templating NONE -q "select query_id, query_start_time, state, error_message, command, args, dbt_version from table(${DBT_DATABASE}.information_schema.dbt_project_execution_history()) where object_name = upper('${DBT_PROJECT_NAME}') and schema_name = upper('${DBT_SCHEMA}') order by query_start_time desc limit 5;"
+
+  deploy-prod:
+    name: Deploy manual to prod
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_prod == 'deploy-prod'
+    runs-on: ubuntu-latest
+    environment: prod
+    env:
+      DBT_TARGET: prod
+      DBT_DATABASE: ${{ vars.SNOWFLAKE_PROD_DATABASE || 'SNOWDBT_PROD' }}
+      DBT_SCHEMA: ${{ vars.SNOWFLAKE_DBT_PROJECTS_SCHEMA || 'DBT_PROJECTS' }}
+      DBT_WAREHOUSE: ${{ vars.SNOWFLAKE_PROD_WAREHOUSE || 'SNOWDBT_PROD_WH' }}
+      DBT_DEPLOY_ROLE: ${{ vars.SNOWFLAKE_PROD_DEPLOY_ROLE || 'SNOWDBT_PROD_DEPLOYER' }}
+      DBT_RUNTIME_ROLE: ${{ vars.SNOWFLAKE_PROD_RUNTIME_ROLE || 'SNOWDBT_PROD_RUNNER' }}
+      DBT_PROJECT_NAME: ${{ vars.DBT_PROJECT_NAME || 'snowdbt' }}
+      DBT_SOURCE_DIR: target_dbt
+      DBT_PROFILES_DIR: target_dbt
+      DBT_BUILD_ARGS: ${{ vars.DBT_PROD_BUILD_ARGS || '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify release SHA was tested on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+        run: |
+          if ! [[ "${RELEASE_SHA}" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "release_sha must be a full 40-character commit SHA."
+            exit 1
+          fi
+          git fetch origin main
+          git merge-base --is-ancestor "${RELEASE_SHA}" origin/main
+          run_count="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow "${GITHUB_WORKFLOW}" --branch main --commit "${RELEASE_SHA}" --event push --status success --limit 1 --json databaseId --jq 'length')"
+          if [ "${run_count}" != "1" ]; then
+            echo "No successful push test deployment was found for ${RELEASE_SHA} on main."
+            exit 1
+          fi
+          git checkout --detach "${RELEASE_SHA}"
+
+      - name: Install Snowflake CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "snowflake-cli==${SNOWFLAKE_CLI_VERSION}"
+          snow --version
+          test "$(snow --version | awk '{print $4}')" = "${SNOWFLAKE_CLI_VERSION}"
+
+      - name: Prepare prod dbt project
+        env:
+          PROFILE_ROLE: ${{ env.DBT_RUNTIME_ROLE }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import shutil
+
+          target = Path("target_dbt")
+          if target.exists():
+              shutil.rmtree(target)
+          target.mkdir()
+
+          for path in [Path("models"), Path("macros"), Path("snapshots")]:
+              shutil.copytree(path, target / path.name)
+          shutil.copy2("dbt_project.yml", target / "dbt_project.yml")
+          profile = Path("profiles.yml").read_text()
+          profile = profile.replace("role: SNOWDBT_PROD_RUNNER", f"role: {os.environ['PROFILE_ROLE']}", 1)
+          (target / "profiles.yml").write_text(profile)
+          PY
+
+      - name: Configure Snowflake key-pair connection
+        env:
+          SNOWFLAKE_ACCOUNT: ${{ vars.SNOWFLAKE_ACCOUNT }}
+          SNOWFLAKE_USER: ${{ secrets.SNOWFLAKE_USER }}
+          SNOWFLAKE_ROLE: ${{ env.DBT_DEPLOY_ROLE }}
+          SNOWFLAKE_WAREHOUSE: ${{ env.DBT_WAREHOUSE }}
+          SNOWFLAKE_DATABASE: ${{ env.DBT_DATABASE }}
+          SNOWFLAKE_SCHEMA: ${{ env.DBT_SCHEMA }}
+          SNOWFLAKE_PRIVATE_KEY: ${{ secrets.SNOWFLAKE_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.snowflake
+          chmod 700 ~/.snowflake
+          printf '%s' "${SNOWFLAKE_PRIVATE_KEY}" > ~/.snowflake/snowflake_key.p8
+          chmod 600 ~/.snowflake/snowflake_key.p8
+          cat > ~/.snowflake/config.toml <<EOF
+          default_connection_name = "cicd"
+
+          [connections.cicd]
+          account = "${SNOWFLAKE_ACCOUNT}"
+          user = "${SNOWFLAKE_USER}"
+          role = "${SNOWFLAKE_ROLE}"
+          warehouse = "${SNOWFLAKE_WAREHOUSE}"
+          database = "${SNOWFLAKE_DATABASE}"
+          schema = "${SNOWFLAKE_SCHEMA}"
+          authenticator = "SNOWFLAKE_JWT"
+          private_key_file = "/home/runner/.snowflake/snowflake_key.p8"
+          EOF
+          chmod 600 ~/.snowflake/config.toml
+
+      - name: Verify connection
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: snow sql -c cicd -q "select current_account(), current_user(), current_role(), current_warehouse();"
+
+      - name: Deploy and execute dbt project
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          snow dbt deploy -c cicd --dbt-version "${DBT_VERSION}" "${DBT_PROJECT_NAME}" \
+            --database "${DBT_DATABASE}" \
+            --schema "${DBT_SCHEMA}" \
+            --source "${DBT_SOURCE_DIR}" \
+            --profiles-dir "${DBT_PROFILES_DIR}" \
+            --default-target "${DBT_TARGET}" \
+            --force
+          snow sql -c cicd --role "${DBT_RUNTIME_ROLE}" --enable-templating NONE -i <<SQL
+          EXECUTE DBT PROJECT ${DBT_DATABASE}.${DBT_SCHEMA}.${DBT_PROJECT_NAME}
+            DBT_VERSION = '${DBT_VERSION}'
+            ARGS = \$\$build --target ${DBT_TARGET} ${DBT_BUILD_ARGS}\$\$;
+          SQL
+
+      - name: Capture dbt execution diagnostics
+        if: always()
+        env:
+          PRIVATE_KEY_PASSPHRASE: ${{ secrets.SNOWFLAKE_PRIVATE_KEY_PASSPHRASE }}
+        run: |
+          snow sql -c cicd --role "${DBT_RUNTIME_ROLE}" --enable-templating NONE -q "select query_id, query_start_time, state, error_message, command, args, dbt_version from table(${DBT_DATABASE}.information_schema.dbt_project_execution_history()) where object_name = upper('${DBT_PROJECT_NAME}') and schema_name = upper('${DBT_SCHEMA}') order by query_start_time desc limit 5;"
