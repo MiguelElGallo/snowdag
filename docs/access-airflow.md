@@ -50,6 +50,8 @@ on your Snowflake CLI connection's default role.
 ## Grant Viewer Access
 
 The bootstrap flow grants `SNOWDAG_VIEWER` to the user who runs it.
+That role has the database and service-schema usage needed to open the public
+endpoint.
 
 For another reviewer, grant that role:
 
@@ -62,6 +64,8 @@ Or grant the endpoint service role to an existing Snowflake role:
 
 ```bash
 source .env
+snow sql -c "$SNOWFLAKE_CONNECTION" -q "GRANT USAGE ON DATABASE SNOWDAG_APP_DB TO ROLE <reviewer_role>"
+snow sql -c "$SNOWFLAKE_CONNECTION" -q "GRANT USAGE ON SCHEMA SNOWDAG_APP_DB.SERVICES TO ROLE <reviewer_role>"
 snow sql -c "$SNOWFLAKE_CONNECTION" -q "GRANT SERVICE ROLE SNOWDAG_APP_DB.SERVICES.AIRFLOW!ALL_ENDPOINTS_USAGE TO ROLE <reviewer_role>"
 ```
 
