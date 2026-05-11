@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-.PHONY: check bootstrap build push deploy verify destroy recreate docs-check
+.PHONY: check bootstrap build push deploy verify service-info service-urls screenshots destroy recreate docs-check
 
 check:
 	./scripts/check-prereqs.sh
@@ -19,6 +19,15 @@ deploy:
 
 verify:
 	./scripts/verify.sh
+
+service-info:
+	./scripts/service-info.sh
+
+service-urls:
+	./scripts/service-info.sh
+
+screenshots:
+	./scripts/capture-airflow-screenshots.sh
 
 destroy:
 	./scripts/destroy.sh

@@ -3,10 +3,13 @@ set -euo pipefail
 
 required_docs=(
   README.md
+  docs/access-airflow.md
   docs/deploy.md
   docs/destroy-recreate.md
+  docs/example-dag-pr.md
   docs/how-it-works.md
   docs/troubleshooting.md
+  .github/pull_request_template.md
 )
 
 for doc in "${required_docs[@]}"; do

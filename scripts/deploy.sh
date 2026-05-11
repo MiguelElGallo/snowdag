@@ -6,6 +6,13 @@ source "$(dirname "$0")/common.sh"
 full_image_url="$(image_url)"
 deploy_sql="$SNOWDAG_WORK_DIR/deploy_service.sql"
 airflow_credentials_file="$SNOWDAG_WORK_DIR/airflow_credentials.env"
+pending_airflow_credentials_file="$SNOWDAG_WORK_DIR/airflow_credentials.env.pending"
+
+cleanup_deploy_artifacts() {
+  rm -f "$pending_airflow_credentials_file" "$deploy_sql"
+}
+
+trap cleanup_deploy_artifacts EXIT
 
 generate_secret() {
   if command -v python3 >/dev/null 2>&1; then
@@ -34,6 +41,19 @@ sed_escape() {
   printf "%s" "$1" | sed -e 's/[&|\\]/\\&/g'
 }
 
+validate_service_env_value() {
+  local name="$1"
+  local value="$2"
+
+  case "$value" in
+    *\"* | *\\* | *$'\n'* | *$'\r'*)
+      echo "$name contains a quote, backslash, or newline that cannot be safely rendered into the service spec." >&2
+      echo "Use a URL-safe value, or leave it unset so deploy can generate one." >&2
+      exit 1
+      ;;
+  esac
+}
+
 configured_airflow_admin_username="${AIRFLOW_ADMIN_USERNAME:-}"
 configured_airflow_admin_password="${AIRFLOW_ADMIN_PASSWORD:-}"
 configured_airflow_admin_email="${AIRFLOW_ADMIN_EMAIL:-}"
@@ -51,13 +71,18 @@ AIRFLOW_ADMIN_PASSWORD="${configured_airflow_admin_password:-${AIRFLOW_ADMIN_PAS
 AIRFLOW_ADMIN_EMAIL="${configured_airflow_admin_email:-${AIRFLOW_ADMIN_EMAIL:-snowdag@example.com}}"
 AIRFLOW__WEBSERVER__SECRET_KEY="${configured_airflow_webserver_secret_key:-${AIRFLOW__WEBSERVER__SECRET_KEY:-$(generate_secret)}}"
 
+validate_service_env_value AIRFLOW_ADMIN_USERNAME "$AIRFLOW_ADMIN_USERNAME"
+validate_service_env_value AIRFLOW_ADMIN_PASSWORD "$AIRFLOW_ADMIN_PASSWORD"
+validate_service_env_value AIRFLOW_ADMIN_EMAIL "$AIRFLOW_ADMIN_EMAIL"
+validate_service_env_value AIRFLOW__WEBSERVER__SECRET_KEY "$AIRFLOW__WEBSERVER__SECRET_KEY"
+
 {
   shell_assignment AIRFLOW_ADMIN_USERNAME "$AIRFLOW_ADMIN_USERNAME"
   shell_assignment AIRFLOW_ADMIN_PASSWORD "$AIRFLOW_ADMIN_PASSWORD"
   shell_assignment AIRFLOW_ADMIN_EMAIL "$AIRFLOW_ADMIN_EMAIL"
   shell_assignment AIRFLOW__WEBSERVER__SECRET_KEY "$AIRFLOW__WEBSERVER__SECRET_KEY"
-} > "$airflow_credentials_file"
-chmod 600 "$airflow_credentials_file"
+} > "$pending_airflow_credentials_file"
+chmod 600 "$pending_airflow_credentials_file"
 
 {
   echo "USE ROLE ACCOUNTADMIN;"
@@ -90,5 +115,6 @@ chmod 600 "$airflow_credentials_file"
   echo "SHOW ENDPOINTS IN SERVICE SNOWDAG_APP_DB.SERVICES.AIRFLOW;"
 } > "$deploy_sql"
 
-snow_sql -f "$deploy_sql"
-echo "Airflow credentials: $airflow_credentials_file"
+snow_sql --silent -f "$deploy_sql"
+mv "$pending_airflow_credentials_file" "$airflow_credentials_file"
+echo "Airflow credentials: .snowdag/airflow_credentials.env"

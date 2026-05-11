@@ -77,6 +77,12 @@ make deploy
 
 ## Airflow Login
 
+Print the service URL and login file:
+
+```bash
+make service-info
+```
+
 `make deploy` writes the generated Airflow admin credentials to:
 
 ```text
@@ -85,6 +91,12 @@ make deploy
 
 Snowflake endpoint privileges control who can reach the public endpoint, but the
 Airflow user is still a demo admin user for this tutorial shape.
+
+If browser SSO or MFA blocks headless screenshot capture, run:
+
+```bash
+SNOWDAG_SCREENSHOT_HEADED=1 make screenshots
+```
 
 ## dbt Cannot Connect to Snowflake
 
