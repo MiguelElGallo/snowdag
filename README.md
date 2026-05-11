@@ -2,7 +2,8 @@
 
 Deploy Airflow, dbt, and Snowpark into Snowpark Container Services.
 
-You build one Airflow service in Snowflake.
+You build one Airflow service in Snowflake. It starts one DAG, builds a small
+dbt project, and writes a Snowpark summary row you can verify from SQL.
 
 That service runs the `snowdag_dbt_snowpark` DAG:
 
@@ -14,7 +15,24 @@ The DAG builds the vendored `snowdbt` dbt project, then runs a Snowpark Python
 summary task over the dbt marts.
 
 > [!NOTE]
-> This README is the fast path. For more detail, use the docs links at the end.
+> This README is the fast path. If this is your first run, keep
+> [Deploy Step By Step](docs/deploy.md) open next to it.
+
+## What You Get
+
+After a successful run, you have:
+
+* A public Airflow URL served by Snowpark Container Services.
+* One unpaused `snowdag_dbt_snowpark` DAG.
+* dbt marts in `SNOWDBT_DEV.ANALYTICS`.
+* A Snowpark summary row in `SNOWDAG_APP_DB.OPERATIONS`.
+* Local screenshot evidence in `.snowdag/screenshots/`.
+
+The latest DAG run should show successful tasks:
+
+![Airflow Grid view showing a successful snowdag run](docs/assets/airflow-grid-1920.png)
+
+Screenshots are useful for reviewers, but `make verify` is the data proof.
 
 ## The Shape
 
@@ -31,6 +49,19 @@ flowchart LR
     Summary --> Ops["SNOWDAG_APP_DB.OPERATIONS<br/>SNOWPARK_SUMMARIES"]
 ```
 
+The first-run path is just a sequence of Make targets:
+
+```mermaid
+flowchart LR
+    Configure["configure .env"] --> Check["make check"]
+    Check --> Bootstrap["make bootstrap"]
+    Bootstrap --> Build["make build"]
+    Build --> Push["make push"]
+    Push --> Deploy["make deploy"]
+    Deploy --> Verify["make verify"]
+    Verify --> Airflow["make service-info<br/>make screenshots"]
+```
+
 The service contains:
 
 * Airflow and its scheduler/webserver.
@@ -41,7 +72,7 @@ The service contains:
 
 ## Requirements
 
-Install these first:
+You should already have:
 
 * Snowflake CLI.
 * Docker with Buildx.
@@ -49,6 +80,9 @@ Install these first:
 * A Snowflake account with Snowpark Container Services enabled.
 * A Snowflake role that can create warehouses, databases, image repositories,
   compute pools, services, service endpoints, and roles.
+
+This repo creates the demo warehouse, compute pool, image repository, service,
+roles, and `SNOWDBT_*` databases for you.
 
 Check that the Snowflake CLI can connect:
 
@@ -159,6 +193,11 @@ SNOWFLAKE_REGISTRY_PAT_FILE=programmatic_access_token.txt
 
 ## Deploy
 
+> [!IMPORTANT]
+> `make deploy` starts a public Snowpark Container Services Airflow service
+> with one running instance. The warehouse and compute pool can auto-resume
+> while the demo exists. Run `make destroy` when you are done.
+
 Create the Airflow service:
 
 ```bash
@@ -173,6 +212,8 @@ The deploy script writes generated Airflow admin credentials to
 
 When the container starts, it initializes Airflow, unpauses the DAG, and triggers
 one run.
+
+That's it. You do not need to manually trigger the first DAG run.
 
 ## What Runs
 
@@ -227,6 +268,13 @@ make verify
 Verification polls until the startup DAG run finishes its visible Snowflake
 side effects.
 
+By default it tries for about 20 minutes. For slower accounts, increase
+`SNOWDAG_VERIFY_ATTEMPTS` or `SNOWDAG_VERIFY_SLEEP_SECONDS`:
+
+```bash
+SNOWDAG_VERIFY_ATTEMPTS=90 SNOWDAG_VERIFY_SLEEP_SECONDS=30 make verify
+```
+
 It checks:
 
 * The compute pool.
@@ -237,6 +285,18 @@ It checks:
 * A Snowpark summary row written after the latest deploy.
 
 If it passes, the full Airflow -> dbt -> Snowpark path worked.
+
+The important rows look like this:
+
+```text
+object_name                              row_count
+SNOWDBT_DEV.ANALYTICS.FCT_ORDERS          1500000
+SNOWDBT_DEV.ANALYTICS.DIM_CUSTOMER          99996
+SNOWDBT_DEV.ANALYTICS.FCT_ORDER_ITEMS     6001215
+
+successful_snowpark_summary_rows_after_deploy  order_count  customer_count  order_item_count
+1                                                  1500000           99996          6001215
+```
 
 ## Open Airflow
 
@@ -249,13 +309,27 @@ make service-info
 This works for the Airflow service now. It also lists any future public services
 or plugin endpoints created in `SNOWDAG_APP_DB.SERVICES`.
 
-Capture useful DAG screenshots:
+If this is your first screenshot run, install Playwright locally:
+
+```bash
+npm install --no-save playwright
+npx playwright install chromium
+```
+
+Then capture useful DAG screenshots:
 
 ```bash
 make screenshots
 ```
 
-Screenshots are written to `.snowdag/screenshots/`.
+Screenshots are written to `.snowdag/screenshots/`:
+
+* `airflow-dags.png`
+* `airflow-snowdag-grid.png`
+* `airflow-snowdag-graph.png`
+
+Use screenshots to show the Airflow state. Use `make verify` output to prove
+the Snowflake data path.
 
 ## Destroy
 
@@ -296,19 +370,19 @@ This lightweight check confirms the required documentation files are present.
 
 Use these targets from the repo root:
 
-| Target | What it does |
-| --- | --- |
-| `make check` | Checks local tools, Snowflake CLI access, and Docker. |
-| `make bootstrap` | Creates Snowflake roles, databases, warehouse, pool, image repository, and operations tables. |
-| `make build` | Builds the Airflow image for `linux/amd64`. |
-| `make push` | Pushes the image to the Snowflake image repository. |
-| `make deploy` | Creates the Airflow service in Snowpark Container Services. |
-| `make verify` | Waits for dbt marts and the Snowpark summary row. |
-| `make service-info` | Prints service endpoint URLs and Airflow login details. |
-| `make screenshots` | Captures Airflow DAG screenshots into `.snowdag/screenshots/`. |
-| `make destroy` | Drops objects created by this repo. |
-| `make recreate` | Runs destroy, bootstrap, build, push, deploy, and verify. |
-| `make docs-check` | Checks that the expected documentation files exist. |
+| Target | What it does | Safe to rerun? | Spend or impact |
+| --- | --- | --- | --- |
+| `make check` | Checks local tools, Snowflake CLI access, and Docker. | Yes | No objects created. |
+| `make bootstrap` | Creates or repairs Snowflake roles, databases, warehouse, pool, image repository, and operations tables. | Yes | Creates demo objects. |
+| `make build` | Builds the Airflow image for `linux/amd64`. | Yes | Local Docker work. |
+| `make push` | Pushes the image to the Snowflake image repository. | Yes | Writes a new image tag. |
+| `make deploy` | Creates the Airflow service in Snowpark Container Services. | Yes | Starts one service instance. |
+| `make verify` | Waits for dbt marts and the Snowpark summary row. | Yes | Uses the warehouse. |
+| `make service-info` | Prints service endpoint URLs and Airflow login details. | Yes | Metadata only. |
+| `make screenshots` | Captures Airflow DAG screenshots into `.snowdag/screenshots/`. | Yes | Opens the Airflow endpoint. |
+| `make destroy` | Drops objects created by this repo. | No | Destructive cleanup. |
+| `make recreate` | Runs destroy, bootstrap, build, push, deploy, and verify. | No | Destructive rebuild. |
+| `make docs-check` | Checks that the expected documentation files exist. | Yes | Local docs check. |
 
 ## More Detail
 

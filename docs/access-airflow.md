@@ -1,6 +1,6 @@
 # Open Airflow
 
-After `make deploy`, you have two things:
+After `make deploy`, you have three things:
 
 * A public Snowpark Container Services endpoint.
 * A generated Airflow web user.
@@ -93,7 +93,8 @@ printf '%s\n' "$AIRFLOW_ADMIN_PASSWORD"
 
 > [!IMPORTANT]
 > `.snowdag/` is ignored by git. Do not paste the generated password into docs,
-> commits, issues, or PR comments.
+> commits, issues, or PR comments. The file also contains the Airflow webserver
+> secret key.
 
 ## Set a Password
 
@@ -134,17 +135,17 @@ First verify the deployment:
 make verify
 ```
 
-Then capture Airflow screenshots:
-
-```bash
-make screenshots
-```
-
 The screenshot helper uses Playwright. Install it locally first:
 
 ```bash
 npm install --no-save playwright
 npx playwright install chromium
+```
+
+Then capture Airflow screenshots:
+
+```bash
+make screenshots
 ```
 
 The screenshots are written to:
@@ -155,9 +156,15 @@ The screenshots are written to:
 
 The script captures:
 
-* The Airflow DAGs page.
-* The `snowdag_dbt_snowpark` Grid view.
-* The `snowdag_dbt_snowpark` Graph view.
+* `airflow-dags.png`: the Airflow DAGs page.
+* `airflow-snowdag-grid.png`: the `snowdag_dbt_snowpark` Grid view.
+* `airflow-snowdag-graph.png`: the `snowdag_dbt_snowpark` Graph view.
+
+For larger screenshots:
+
+```bash
+SNOWDAG_SCREENSHOT_WIDTH=1920 SNOWDAG_SCREENSHOT_HEIGHT=1200 make screenshots
+```
 
 If your Snowflake account uses browser SSO or MFA, run the screenshot flow in a
 visible browser:
@@ -182,6 +189,18 @@ Use these screenshots in PRs:
 
 That gives reviewers useful evidence without asking them to open your Snowflake
 account.
+
+Example DAGs page:
+
+![Airflow DAGs page showing snowdag_dbt_snowpark](assets/airflow-dags-1920.png)
+
+Airflow can show SQLite and SequentialExecutor warnings in this single-container
+demo setup. Treat the screenshot as UI evidence; use `make verify` as the
+Snowflake data-path proof.
+
+Example Grid view:
+
+![Airflow Grid view showing a successful snowdag run](assets/airflow-grid-1920.png)
 
 ## Stop Spending
 

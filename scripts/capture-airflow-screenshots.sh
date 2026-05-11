@@ -35,6 +35,8 @@ AIRFLOW_ADMIN_USERNAME="$AIRFLOW_ADMIN_USERNAME" \
 AIRFLOW_ADMIN_PASSWORD="$AIRFLOW_ADMIN_PASSWORD" \
 SNOWDAG_SCREENSHOT_DIR="$output_dir" \
 SNOWDAG_SCREENSHOT_HEADED="${SNOWDAG_SCREENSHOT_HEADED:-}" \
+SNOWDAG_SCREENSHOT_WIDTH="${SNOWDAG_SCREENSHOT_WIDTH:-1440}" \
+SNOWDAG_SCREENSHOT_HEIGHT="${SNOWDAG_SCREENSHOT_HEIGHT:-1000}" \
 node <<'NODE'
 const path = require("path");
 const { chromium } = require("playwright");
@@ -44,6 +46,8 @@ const username = process.env.AIRFLOW_ADMIN_USERNAME;
 const password = process.env.AIRFLOW_ADMIN_PASSWORD;
 const outputDir = process.env.SNOWDAG_SCREENSHOT_DIR;
 const headed = process.env.SNOWDAG_SCREENSHOT_HEADED === "1";
+const width = Number(process.env.SNOWDAG_SCREENSHOT_WIDTH || "1440");
+const height = Number(process.env.SNOWDAG_SCREENSHOT_HEIGHT || "1000");
 
 async function save(page, fileName) {
   await page.screenshot({
@@ -89,7 +93,7 @@ async function goto(page, route) {
 
 (async () => {
   const browser = await chromium.launch({ headless: !headed });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const page = await browser.newPage({ viewport: { width, height } });
 
   await page.goto(airflowUrl, { waitUntil: "domcontentloaded" });
 

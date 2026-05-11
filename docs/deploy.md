@@ -128,6 +128,13 @@ The script polls until the startup run has created the marts and the Snowpark
 summary task has written its success row, or until the verification timeout is
 reached.
 
+The default timeout is about 20 minutes. For slower accounts, increase the
+polling knobs:
+
+```bash
+SNOWDAG_VERIFY_ATTEMPTS=90 SNOWDAG_VERIFY_SLEEP_SECONDS=30 make verify
+```
+
 ## 8. Open Airflow
 
 Run:
