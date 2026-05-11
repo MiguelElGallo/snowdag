@@ -19,6 +19,9 @@ SNOWFLAKE_CONNECTION=your-snowflake-cli-connection
 You can change names like `SNOWDAG_IMAGE_TAG` later. For the first run, keep the
 defaults.
 
+This demo deploys and verifies the `dev` dbt target. Keep `SNOWDAG_DBT_TARGET`
+on `dev` unless you also update the Snowpark summary and verification SQL.
+
 ## 2. Check the Tools
 
 Run:
@@ -98,6 +101,11 @@ The Airflow container initializes its local metadata DB, creates the admin user,
 starts the scheduler and webserver, unpauses the manual DAG, and triggers one
 run.
 
+> [!IMPORTANT]
+> The deployed service runs one Snowpark Container Services instance. Run
+> `make destroy` when you are done to stop the service and remove the demo
+> Snowflake objects.
+
 ## 7. Verify the Result
 
 Run:
@@ -119,6 +127,19 @@ The verification checks:
 The script polls until the startup run has created the marts and the Snowpark
 summary task has written its success row, or until the verification timeout is
 reached.
+
+## 8. Open Airflow
+
+Run:
+
+```bash
+make service-info
+```
+
+This prints the public endpoint URL and the local credential file for the
+Airflow web user.
+
+For login and screenshot steps, use [Open Airflow](access-airflow.md).
 
 The most important final result is that these relations exist and return rows:
 

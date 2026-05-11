@@ -17,6 +17,8 @@ include/dbt/snowdbt/logs/
 __pycache__/
 *.py[codz]
 *.log
+node_modules/
+package-lock.json
 .cache/
 .pytest_cache/
 .ruff_cache/

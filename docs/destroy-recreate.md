@@ -40,6 +40,8 @@ Run:
 make recreate
 ```
 
+`make recreate` starts with `make destroy`.
+
 This runs:
 
 ```text

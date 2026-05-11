@@ -238,6 +238,25 @@ It checks:
 
 If it passes, the full Airflow -> dbt -> Snowpark path worked.
 
+## Open Airflow
+
+Print the service URLs and login file:
+
+```bash
+make service-info
+```
+
+This works for the Airflow service now. It also lists any future public services
+or plugin endpoints created in `SNOWDAG_APP_DB.SERVICES`.
+
+Capture useful DAG screenshots:
+
+```bash
+make screenshots
+```
+
+Screenshots are written to `.snowdag/screenshots/`.
+
 ## Destroy
 
 > [!WARNING]
@@ -255,8 +274,13 @@ Run the full cleanup and deployment loop:
 make recreate
 ```
 
-`make recreate` is useful when you want a fresh service image and a fresh
-Snowflake runtime.
+`make recreate` runs `destroy -> bootstrap -> build -> push -> deploy -> verify`.
+It drops the demo databases and runtime objects before creating them again.
+
+> [!IMPORTANT]
+> The Airflow service runs one Snowpark Container Services instance while the
+> demo exists. Run `make destroy` when you are done to stop the service, compute
+> pool, warehouse, app database, roles, and `SNOWDBT_*` demo databases.
 
 ## Check the Docs
 
@@ -280,6 +304,8 @@ Use these targets from the repo root:
 | `make push` | Pushes the image to the Snowflake image repository. |
 | `make deploy` | Creates the Airflow service in Snowpark Container Services. |
 | `make verify` | Waits for dbt marts and the Snowpark summary row. |
+| `make service-info` | Prints service endpoint URLs and Airflow login details. |
+| `make screenshots` | Captures Airflow DAG screenshots into `.snowdag/screenshots/`. |
 | `make destroy` | Drops objects created by this repo. |
 | `make recreate` | Runs destroy, bootstrap, build, push, deploy, and verify. |
 | `make docs-check` | Checks that the expected documentation files exist. |
@@ -287,6 +313,8 @@ Use these targets from the repo root:
 ## More Detail
 
 * [Deploy step by step](docs/deploy.md)
+* [Open Airflow](docs/access-airflow.md)
+* [Example DAG PR](docs/example-dag-pr.md)
 * [Destroy and recreate](docs/destroy-recreate.md)
 * [How it works](docs/how-it-works.md)
 * [Troubleshooting](docs/troubleshooting.md)
