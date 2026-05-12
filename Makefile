@@ -1,12 +1,15 @@
 SHELL := /bin/bash
 
-.PHONY: check bootstrap build push deploy verify service-info service-urls screenshots destroy recreate docs-check
+.PHONY: check bootstrap postgres-bootstrap build push deploy verify service-info service-urls screenshots destroy destroy-metadata recreate docs-check
 
 check:
 	./scripts/check-prereqs.sh
 
 bootstrap:
 	./scripts/bootstrap.sh
+
+postgres-bootstrap:
+	./scripts/bootstrap-postgres.sh
 
 build:
 	./scripts/build-image.sh
@@ -31,6 +34,9 @@ screenshots:
 
 destroy:
 	./scripts/destroy.sh
+
+destroy-metadata:
+	./scripts/destroy-metadata.sh
 
 recreate:
 	./scripts/recreate.sh

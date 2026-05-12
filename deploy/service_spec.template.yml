@@ -3,33 +3,59 @@ spec:
     - name: airflow
       image: {{ image }}
       env:
-        AIRFLOW_ADMIN_USERNAME: "{{ airflow_admin_username }}"
-        AIRFLOW_ADMIN_PASSWORD: "{{ airflow_admin_password }}"
         AIRFLOW_ADMIN_EMAIL: "{{ airflow_admin_email }}"
         AIRFLOW__CORE__LOAD_EXAMPLES: "False"
         AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
+        AIRFLOW__CORE__EXECUTOR: "LocalExecutor"
         AIRFLOW__API__AUTH_BACKENDS: "airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session"
-        AIRFLOW__WEBSERVER__SECRET_KEY: "{{ airflow_webserver_secret_key }}"
+        AIRFLOW__DATABASE__SQL_ALCHEMY_POOL_PRE_PING: "True"
+        AIRFLOW__DATABASE__SQL_ALCHEMY_POOL_RECYCLE: "180"
+        AIRFLOW__DATABASE__SQL_ALCHEMY_POOL_SIZE: "5"
+        AIRFLOW__DATABASE__SQL_ALCHEMY_MAX_OVERFLOW: "10"
         AIRFLOW__SCHEDULER__DAG_FILE_PROCESSOR_TIMEOUT: "300"
         SNOWDAG_TRIGGER_ON_START: "true"
         SNOWDAG_TRIGGER_DELAY_SECONDS: "45"
         SNOWDAG_DBT_TARGET: dev
+        SNOWDAG_POSTGRES_HOST: "{{ postgres_host }}"
+        SNOWDAG_POSTGRES_PORT: "{{ postgres_port }}"
+        SNOWDAG_POSTGRES_DATABASE: "{{ postgres_database }}"
+        SNOWDAG_POSTGRES_SSLMODE: "{{ postgres_sslmode }}"
+        SNOWDAG_POSTGRES_SSLROOTCERT: "{{ postgres_sslrootcert }}"
         SNOWFLAKE_USER: AIRFLOW
         SNOWDAG_QUERY_WAREHOUSE: SNOWDAG_WH
         SNOWDAG_SERVICE_ROLE: SNOWDAG_SERVICE_ROLE
         SNOWDBT_DEV_DATABASE: SNOWDBT_DEV
         SNOWDBT_TEST_DATABASE: SNOWDBT_TEST
         SNOWDBT_PROD_DATABASE: SNOWDBT_PROD
+      secrets:
+        - snowflakeSecret: {{ airflow_admin_secret }}
+          envVarName: AIRFLOW_ADMIN_USERNAME
+          secretKeyRef: username
+        - snowflakeSecret: {{ airflow_admin_secret }}
+          envVarName: AIRFLOW_ADMIN_PASSWORD
+          secretKeyRef: password
+        - snowflakeSecret: {{ airflow_webserver_secret }}
+          envVarName: AIRFLOW__WEBSERVER__SECRET_KEY
+          secretKeyRef: secret_string
+        - snowflakeSecret: {{ airflow_fernet_secret }}
+          envVarName: AIRFLOW__CORE__FERNET_KEY
+          secretKeyRef: secret_string
+        - snowflakeSecret: {{ postgres_secret }}
+          envVarName: SNOWDAG_POSTGRES_USER
+          secretKeyRef: username
+        - snowflakeSecret: {{ postgres_secret }}
+          envVarName: SNOWDAG_POSTGRES_PASSWORD
+          secretKeyRef: password
       readinessProbe:
         port: 8080
         path: /health
       resources:
         requests:
-          cpu: "1"
-          memory: 4Gi
+          cpu: "0.5"
+          memory: 2Gi
         limits:
           cpu: "1"
-          memory: 5Gi
+          memory: 3Gi
   endpoints:
     - name: airflow
       port: 8080

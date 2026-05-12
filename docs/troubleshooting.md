@@ -64,6 +64,62 @@ If the message says there are not enough memory resources, wait for an old
 replacement service to terminate and check again. The demo uses the
 `CPU_X64_XS` pool by default.
 
+## Deploy Stops Before Creating the Service
+
+If `make deploy` says `SNOWDAG_POSTGRES_HOST` or another
+`SNOWDAG_POSTGRES_*` value is missing, the Airflow metadata database is not
+configured yet.
+
+Run:
+
+```bash
+make postgres-bootstrap
+```
+
+Or provide an existing Snowflake Postgres instance in `.env`:
+
+```text
+SNOWDAG_POSTGRES_HOST=your-postgres-host.snowflake.app
+SNOWDAG_POSTGRES_PASSWORD_FILE=.snowdag/postgres_airflow_password
+```
+
+The script intentionally refuses to fall back to SQLite.
+
+## Airflow Cannot Connect to Postgres
+
+Check the service logs:
+
+```bash
+source .env
+snow spcs service logs SNOWDAG_APP_DB.SERVICES.AIRFLOW --container-name airflow --instance-id 0 --num-lines 300 -c "$SNOWFLAKE_CONNECTION"
+```
+
+Useful signals:
+
+* `Refusing to start: Airflow metadata is configured for SQLite` means an old
+  service spec or image is still running.
+* `External access is not supported for trial accounts` means the account cannot
+  create the external access integration needed for the public-host path. Use an
+  account that supports EAI, use Private Link, or treat
+  `SNOWDAG_POSTGRES_USE_EAI=false` plus `SNOWDAG_DIAGNOSTIC_NO_EAI=true` as
+  diagnostic only.
+* `Diagnostic no-EAI mode is not a release verification path` means `make verify`
+  is correctly refusing to mark that diagnostic deployment as successful.
+* `could not translate host name ... to address` means the container could not
+  resolve the Postgres host. A local `psql` success does not prove SPCS DNS or
+  outbound TCP access.
+* `could not connect to server` usually means the Snowflake Postgres network
+  policy does not allow the SPCS egress path.
+* SSL errors mean `SNOWDAG_POSTGRES_SSLMODE` or the root certificate path needs
+  to match the Snowflake Postgres certificate setup.
+
+If you intentionally opened the Postgres ingress policy with `0.0.0.0/0`, clean
+it up when the lab is done:
+
+```bash
+make destroy-metadata
+```
+
 ## DAG Import Fails
 
 The DAG imports Cosmos, dbt, and Snowpark Python. Rebuild and redeploy the image

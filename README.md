@@ -24,6 +24,7 @@ After a successful run, you have:
 
 * A public Airflow URL served by Snowpark Container Services.
 * One unpaused `snowdag_dbt_snowpark` DAG.
+* Airflow metadata stored in managed Snowflake Postgres.
 * dbt marts in `SNOWDBT_DEV.ANALYTICS`.
 * A Snowpark summary row in `SNOWDAG_APP_DB.OPERATIONS`.
 * Local screenshot evidence in `.snowdag/screenshots/`.
@@ -41,7 +42,11 @@ The deployment has a small shape on purpose.
 ```mermaid
 flowchart LR
     CLI["Snowflake CLI<br/>and Docker"] --> Repo["Snowflake image repository"]
+    CLI --> Pg["Snowflake Postgres<br/>Airflow metadata"]
+    CLI --> Sec["Snowflake Secrets<br/>Airflow keys and DB password"]
     Repo --> Service["Airflow service<br/>in Snowpark Container Services"]
+    Sec --> Service
+    Service --> Pg
     Service --> DAG["DAG<br/>snowdag_dbt_snowpark"]
     DAG --> DBT["dbt project<br/>snowdbt"]
     DBT --> Marts["Snowflake marts<br/>SNOWDBT_DEV.ANALYTICS"]
@@ -55,7 +60,8 @@ The first-run path is just a sequence of Make targets:
 flowchart LR
     Configure["configure .env"] --> Check["make check"]
     Check --> Bootstrap["make bootstrap"]
-    Bootstrap --> Build["make build"]
+    Bootstrap --> Metadata["make postgres-bootstrap"]
+    Metadata --> Build["make build"]
     Build --> Push["make push"]
     Push --> Deploy["make deploy"]
     Deploy --> Verify["make verify"]
@@ -77,12 +83,22 @@ You should already have:
 * Snowflake CLI.
 * Docker with Buildx.
 * `make`.
+* `psql` if you use public CIDR mode or an existing instance that needs a
+  separate Airflow database/user bootstrap.
 * A Snowflake account with Snowpark Container Services enabled.
 * A Snowflake role that can create warehouses, databases, image repositories,
-  compute pools, services, service endpoints, and roles.
+  compute pools, services, service endpoints, roles, secrets, network rules,
+  external access integrations, and Postgres instances.
 
 This repo creates the demo warehouse, compute pool, image repository, service,
 roles, and `SNOWDBT_*` databases for you.
+
+> [!IMPORTANT]
+> If Airflow reaches Snowflake Postgres through a public host, the running SPCS
+> service needs an external access integration. `SNOWDAG_POSTGRES_USE_EAI=false`
+> is only a diagnostic escape hatch for accounts that reject EAI creation; it is
+> not proof that the service can reach Postgres. Deploy requires
+> `SNOWDAG_DIAGNOSTIC_NO_EAI=true` before it will use that mode.
 
 Check that the Snowflake CLI can connect:
 
@@ -149,12 +165,70 @@ This creates the SnowDAG runtime objects:
 * `SNOWDAG_WH`
 * `SNOWDAG_SERVICE_ROLE`
 * `SNOWDAG_VIEWER`
+* `SNOWDAG_SECURITY_DB`
+* Snowflake Secret and networking schemas for Airflow metadata credentials
 
 It also creates the dbt target databases:
 
 * `SNOWDBT_DEV`
 * `SNOWDBT_TEST`
 * `SNOWDBT_PROD`
+
+## Bootstrap Airflow Metadata
+
+Airflow needs a PostgreSQL metadata database. SnowDAG uses managed Snowflake
+Postgres for that backend.
+
+For a new managed instance, run:
+
+```bash
+make postgres-bootstrap
+```
+
+The default bootstrap path uses Snowflake Postgres Private Link for SPCS. It
+does not expose the Postgres instance to public internet ingress.
+
+If Private Link is not available in your account, use public CIDR mode with a
+restrictive allowlist:
+
+```text
+SNOWDAG_POSTGRES_CONNECTIVITY=public_cidr
+SNOWDAG_POSTGRES_INGRESS_CIDRS=203.0.113.10/32
+```
+
+For a disposable lab, SnowDAG can intentionally open the Snowflake Postgres
+policy broadly:
+
+```text
+SNOWDAG_POSTGRES_CONNECTIVITY=public_cidr
+SNOWDAG_POSTGRES_INGRESS_CIDRS=0.0.0.0/0
+SNOWDAG_ALLOW_OPEN_POSTGRES_INGRESS=true
+SNOWDAG_POSTGRES_SSLMODE=require
+```
+
+The script creates `SNOWDAG_AIRFLOW_METADATA`, configures the SPCS network path,
+and writes the generated local metadata connection settings to
+`.snowdag/postgres_airflow.env`.
+
+Public CIDR mode creates a dedicated `airflow_metadata` database and user when
+the admin Postgres connection is reachable. Private Link-only mode can use the
+Snowflake-generated application credential and the default `postgres` database.
+
+The tutorial default uses `SNOWDAG_POSTGRES_SSLMODE=require` so first deploys do
+not depend on a mounted certificate file. For production, mount the account root
+certificate into the Airflow container and move to `verify-full`.
+
+> [!IMPORTANT]
+> Do not use `0.0.0.0/0` for production Snowflake Postgres ingress. It is only
+> for a short-lived demo with generated credentials and explicit cleanup.
+>
+> A workstation `psql` test only proves the Postgres ingress policy. The release
+> proof is the Airflow service log line `Airflow metadata database: PostgreSQL`
+> followed by a successful `make verify`.
+>
+> Generated metadata settings include a SnowDAG-managed marker only when the
+> bootstrap created the Postgres instance. Shared or operator-provided instances
+> require an explicit confirmation before `make destroy-metadata` will drop them.
 
 ## Build
 
@@ -210,8 +284,12 @@ one with the pushed image.
 The deploy script writes generated Airflow admin credentials to
 `.snowdag/airflow_credentials.env`.
 
-When the container starts, it initializes Airflow, unpauses the DAG, and triggers
-one run.
+Deploy also writes the Airflow admin password, webserver key, Fernet key, and
+Postgres password into Snowflake Secret objects. The service spec references
+those secrets; it does not render the secret values into YAML.
+
+When the container starts, it runs Airflow migrations against Snowflake
+Postgres, refuses SQLite, unpauses the DAG, and triggers one run.
 
 That's it. You do not need to manually trigger the first DAG run.
 
@@ -224,6 +302,7 @@ sequenceDiagram
     participant User
     participant Make
     participant Snowflake
+    participant Postgres as Snowflake Postgres
     participant SPCS as Snowpark Container Services
     participant Airflow
     participant dbt
@@ -231,6 +310,8 @@ sequenceDiagram
 
     User->>Make: make bootstrap
     Make->>Snowflake: create roles, warehouse, databases, pool, repository
+    User->>Make: make postgres-bootstrap
+    Make->>Postgres: prepare metadata credentials and network path
     User->>Make: make build
     Make->>Make: build linux/amd64 Airflow image
     User->>Make: make push
@@ -238,6 +319,7 @@ sequenceDiagram
     User->>Make: make deploy
     Make->>SPCS: create AIRFLOW service
     SPCS->>Airflow: start scheduler and webserver
+    Airflow->>Postgres: run metadata migrations
     Airflow->>dbt: run snowdbt build and tests
     dbt->>Snowflake: create marts in SNOWDBT_DEV.ANALYTICS
     Airflow->>Snowpark: run snowpark_summary task
@@ -348,8 +430,12 @@ Run the full cleanup and deployment loop:
 make recreate
 ```
 
-`make recreate` runs `destroy -> bootstrap -> build -> push -> deploy -> verify`.
-It drops the demo databases and runtime objects before creating them again.
+`make recreate` runs `destroy -> bootstrap`, then runs `postgres-bootstrap` only
+when metadata settings are missing, then runs `build -> push -> deploy -> verify`.
+It drops and rebuilds the runtime objects, but it intentionally reuses existing
+Airflow metadata when `.snowdag/postgres_airflow.env` or equivalent `.env`
+settings are present. For a true clean slate, run `make destroy-metadata`, then
+run the first-run path including `make postgres-bootstrap`.
 
 > [!IMPORTANT]
 > The Airflow service runs one Snowpark Container Services instance while the
@@ -374,6 +460,7 @@ Use these targets from the repo root:
 | --- | --- | --- | --- |
 | `make check` | Checks local tools, Snowflake CLI access, and Docker. | Yes | No objects created. |
 | `make bootstrap` | Creates or repairs Snowflake roles, databases, warehouse, pool, image repository, and operations tables. | Yes | Creates demo objects. |
+| `make postgres-bootstrap` | Creates or validates Snowflake Postgres metadata, networking, and local metadata env files. | Yes | May create or alter Postgres/network objects. |
 | `make build` | Builds the Airflow image for `linux/amd64`. | Yes | Local Docker work. |
 | `make push` | Pushes the image to the Snowflake image repository. | Yes | Writes a new image tag. |
 | `make deploy` | Creates the Airflow service in Snowpark Container Services. | Yes | Starts one service instance. |
@@ -381,7 +468,8 @@ Use these targets from the repo root:
 | `make service-info` | Prints service endpoint URLs and Airflow login details. | Yes | Metadata only. |
 | `make screenshots` | Captures Airflow DAG screenshots into `.snowdag/screenshots/`. | Yes | Opens the Airflow endpoint. |
 | `make destroy` | Drops objects created by this repo. | No | Destructive cleanup. |
-| `make recreate` | Runs destroy, bootstrap, build, push, deploy, and verify. | No | Destructive rebuild. |
+| `make destroy-metadata` | Drops Snowflake Postgres metadata and security objects. | No | Deletes Airflow history and credentials. |
+| `make recreate` | Runs destroy, bootstrap, metadata bootstrap when needed, build, push, deploy, and verify. | No | Destructive runtime rebuild. |
 | `make docs-check` | Checks that the expected documentation files exist. | Yes | Local docs check. |
 
 ## More Detail
@@ -389,6 +477,7 @@ Use these targets from the repo root:
 * [Deploy step by step](docs/deploy.md)
 * [Open Airflow](docs/access-airflow.md)
 * [Example DAG PR](docs/example-dag-pr.md)
+* [Snowflake component logic](docs/snowflake-components.md)
 * [Destroy and recreate](docs/destroy-recreate.md)
 * [How it works](docs/how-it-works.md)
 * [Troubleshooting](docs/troubleshooting.md)

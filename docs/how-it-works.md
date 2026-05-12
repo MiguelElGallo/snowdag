@@ -5,19 +5,38 @@ Services.
 
 ## The Smallest Useful Shape
 
-The deployment uses one Airflow container.
+The deployment uses one Airflow container and one managed Snowflake Postgres
+metadata database.
 
 ```text
-Snowpark Container Services
-└── Airflow service
-    ├── webserver
-    ├── scheduler
-    ├── snowdag_dbt_snowpark DAG
-    └── vendored snowdbt project
+Snowflake
+├── Snowpark Container Services
+│   └── Airflow service
+│       ├── webserver
+│       ├── scheduler
+│       ├── snowdag_dbt_snowpark DAG
+│       └── vendored snowdbt project
+├── Snowflake Postgres
+│   └── Airflow metadata database
+└── Snowflake Secrets
+    ├── Airflow web admin credentials
+    ├── Airflow webserver key
+    ├── Airflow Fernet key
+    └── Postgres password
 ```
 
-This is a tutorial shape. It keeps the moving parts small so you can create,
-destroy, and recreate the deployment quickly.
+This is a tutorial shape. The service stays small, but the metadata is not tied
+to the container filesystem.
+
+## Airflow Metadata
+
+Airflow 2.10.5 supports PostgreSQL metadata backends, and Snowflake Postgres
+provides managed PostgreSQL inside Snowflake. SnowDAG connects with
+`postgresql+psycopg2`, runs `airflow db migrate`, then verifies the database
+connection before starting the webserver.
+
+The image does not set a SQLite URL. The entrypoint refuses to start if a
+SQLite URL appears in the runtime configuration.
 
 ## Snowflake Authentication Inside the Container
 
@@ -89,6 +108,10 @@ SNOWDAG_APP_DB.IMAGES.AIRFLOW_REPOSITORY
 SNOWDAG_APP_DB.SERVICES.AIRFLOW
 SNOWDAG_APP_DB.STAGES.SPECS
 SNOWDAG_APP_DB.OPERATIONS.SNOWPARK_SUMMARIES
+SNOWDAG_SECURITY_DB.SECRETS
+SNOWDAG_SECURITY_DB.NETWORKING
+SNOWDAG_AIRFLOW_METADATA
+SNOWDAG_AIRFLOW_METADATA_EAI, when public-host egress is enabled
 SNOWDAG_POOL
 SNOWDAG_WH
 SNOWDAG_SERVICE_ROLE
@@ -108,7 +131,14 @@ If old dbt objects already exist, bootstrap grants their ownership to
 
 ## Why the Image Bakes Dependencies
 
-SPCS services do not need runtime internet access for this demo.
+SPCS services do not need package-install internet access for this demo.
 
 The Docker image installs Airflow, Cosmos, dbt, and the Snowflake libraries at
-build time. The running service only needs to talk to Snowflake.
+build time. At runtime, the service needs Snowflake access for dbt/Snowpark and
+a proven network path to Snowflake Postgres on port 5432.
+
+For production, that network path should be Private Link or a tightly scoped
+external access integration. A trial-account deployment with
+`SNOWDAG_POSTGRES_USE_EAI=false` can render the service spec, but it does not
+prove that the container can resolve or connect to a public Snowflake Postgres
+host. Deploy requires `SNOWDAG_DIAGNOSTIC_NO_EAI=true` for that diagnostic path.
