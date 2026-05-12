@@ -7,7 +7,11 @@ RUN chmod +x /usr/local/bin/snowdag-entrypoint /usr/local/bin/dbt-with-spcs-toke
 
 USER airflow
 COPY docker/airflow/requirements.txt /tmp/snowdag-requirements.txt
-RUN pip install --no-cache-dir -r /tmp/snowdag-requirements.txt
+ARG AIRFLOW_VERSION=2.10.5
+ARG PYTHON_MAJOR_MINOR=3.11
+RUN CONSTRAINT_URL="https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_MAJOR_MINOR}.txt" && \
+    pip install --no-cache-dir --constraint "$CONSTRAINT_URL" psycopg2-binary==2.9.10 && \
+    pip install --no-cache-dir -r /tmp/snowdag-requirements.txt
 
 COPY --chown=airflow:root include/dags /opt/airflow/dags
 COPY --chown=airflow:root include/dbt /opt/airflow/include/dbt
@@ -24,8 +28,11 @@ RUN SNOWFLAKE_ACCOUNT=dummy \
 ENV AIRFLOW_HOME=/opt/airflow \
     AIRFLOW__CORE__LOAD_EXAMPLES=False \
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION=False \
-    AIRFLOW__CORE__EXECUTOR=SequentialExecutor \
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=sqlite:////opt/airflow/airflow.db \
+    AIRFLOW__CORE__EXECUTOR=LocalExecutor \
+    AIRFLOW__DATABASE__SQL_ALCHEMY_POOL_PRE_PING=True \
+    AIRFLOW__DATABASE__SQL_ALCHEMY_POOL_RECYCLE=180 \
+    AIRFLOW__DATABASE__SQL_ALCHEMY_POOL_SIZE=5 \
+    AIRFLOW__DATABASE__SQL_ALCHEMY_MAX_OVERFLOW=10 \
     AIRFLOW__API__AUTH_BACKENDS=airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session \
     SNOWDAG_DBT_PROJECT_PATH=/opt/airflow/include/dbt/snowdbt \
     SNOWDAG_DBT_EXECUTABLE=/usr/local/bin/dbt-with-spcs-token

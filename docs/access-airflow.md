@@ -107,11 +107,12 @@ export AIRFLOW_ADMIN_PASSWORD='choose-a-local-demo-password'
 make deploy
 ```
 
-The rendered service uses that value. The generated credential file is updated
-with the same value so `make screenshots` can log in.
+Deploy stores that value in a Snowflake Secret object and the service reads it
+from the secret at startup. The generated credential file is updated with the
+same value so `make screenshots` can log in.
 
-Use a URL-safe password. Quotes, backslashes, and newlines are rejected because
-the value is rendered into the Snowpark Container Services YAML spec.
+Use a URL-safe password for demos. Generated values are safest because they work
+cleanly in local shell files, Snowflake Secrets, and the screenshot helper.
 
 ## Log In
 
@@ -194,9 +195,9 @@ Example DAGs page:
 
 ![Airflow DAGs page showing snowdag_dbt_snowpark](assets/airflow-dags-1920.png)
 
-Airflow can show SQLite and SequentialExecutor warnings in this single-container
-demo setup. Treat the screenshot as UI evidence; use `make verify` as the
-Snowflake data-path proof.
+Airflow should not show SQLite or SequentialExecutor warnings. If it does, the
+service is not using the Snowflake Postgres metadata path and the deployment
+should be treated as failed.
 
 Example Grid view:
 
@@ -214,4 +215,6 @@ make destroy
 ```
 
 This drops the Airflow service, compute pool, warehouse, app database, roles,
-and `SNOWDBT_*` demo databases.
+and `SNOWDBT_*` demo databases. It intentionally keeps Snowflake Postgres
+metadata and Snowflake Secret objects so you can rebuild the service without
+losing Airflow history.

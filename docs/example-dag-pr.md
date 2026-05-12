@@ -21,8 +21,15 @@ start -> snowdbt_build -> snowpark_summary -> finish
 
 ## Add One Task
 
+Edit:
+
+```text
+include/dags/snowdag_dbt_snowpark.py
+```
+
 Add a task that checks the dbt marts have rows before the summary task records
-its result:
+its result. Place it in the DAG module next to the existing `snowpark_summary`
+task so it can reuse `_snowpark_session()`:
 
 ```python
 @task(task_id="snowpark_row_check")
@@ -63,6 +70,18 @@ summary = snowpark_summary()
 start >> run_snowdbt >> row_check >> summary >> finish
 ```
 
+As a small PR diff, it should look like this:
+
+```diff
+diff --git a/include/dags/snowdag_dbt_snowpark.py b/include/dags/snowdag_dbt_snowpark.py
+@@
++    row_check = snowpark_row_check()
+     summary = snowpark_summary()
+
+-    start >> run_snowdbt >> summary >> finish
++    start >> run_snowdbt >> row_check >> summary >> finish
+```
+
 The new path is:
 
 ```mermaid
@@ -95,6 +114,11 @@ Why all five?
 
 This demo validates the `dev` dbt target. If you change `SNOWDAG_DBT_TARGET`,
 update the Snowpark summary and verification SQL in the same PR.
+
+If the change touches Airflow startup, metadata settings, service specs, or
+networking, include `make postgres-bootstrap` in the validation notes and say
+whether the run used Private Link, restrictive public CIDR, or temporary open
+lab ingress.
 
 > [!TIP]
 > `make recreate` is the full clean confidence check. It destroys and recreates
@@ -150,16 +174,23 @@ The DAG now fails earlier if the expected dbt marts exist but are empty.
 - [x] `make deploy`
 - [x] `make verify`
 - Row counts from `make verify`: FCT_ORDERS, DIM_CUSTOMER, FCT_ORDER_ITEMS all > 0
+- Postgres connectivity mode: Private Link
+- No-EAI diagnostic mode: not used
+- Open `0.0.0.0/0` ingress: not used
 
 ## Snowflake Impact
 
 Rebuilds and redeploys the Airflow image, replaces
 `SNOWDAG_APP_DB.SERVICES.AIRFLOW`, and runs the startup DAG once.
 
+Airflow metadata remains in Snowflake Postgres. This PR does not drop
+`SNOWDAG_AIRFLOW_METADATA` or `SNOWDAG_SECURITY_DB`.
+
 ## Evidence
 
 - Airflow Grid screenshot:
 - Airflow Graph screenshot:
+- Metadata check: service logs include `Airflow metadata database: PostgreSQL`
 ```
 
 Keep the PR small. The best reviewer experience is one DAG behavior change, one
